@@ -7,6 +7,7 @@ Frontend/.env.*
 Backend/.env
 Backend/.env.*
 !Backend/.env.example
+!Backend/.env.example
 Backend/*.sqlite3
 .vercel/
 Frontend/.vercel/

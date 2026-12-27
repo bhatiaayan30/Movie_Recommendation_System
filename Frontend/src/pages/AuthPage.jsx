@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Clapperboard, Eye, EyeOff, LockKeyhole, Mail, Sp
 import { signInWithEmail, signInWithGoogle, signUpWithEmail } from "../api/auth";
 import MovzenLogo from "../components/MovzenLogo";
 import { useApp } from "../context/AppContext";
+import usePageMeta from "../hooks/usePageMeta";
 
 const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
 const SPECIAL_CHARACTER_PATTERN = /[^\p{L}\p{N}\s]/u;
@@ -39,12 +40,32 @@ export default function AuthPage({ mode = "signin" }) {
     { label: "One special symbol", passed: SPECIAL_CHARACTER_PATTERN.test(passwordValue) },
   ];
 
-  useEffect(() => { document.title = (isSignup ? "Create your account" : "Sign in") + " | Movzen"; }, [isSignup]);
+  usePageMeta({
+    title: (isSignup ? "Create your account" : "Sign in") + " | Movzen",
+    description: isSignup
+      ? "Create a Movzen account to save your watchlists, ratings, and viewing history across visits."
+      : "Sign in to your Movzen account to access your watchlists, ratings, and personalized movie picks.",
+    noIndex: true,
+  });
+
+  useEffect(() => {
+    setMessage("");
+    setPasswordValue("");
+    setConfirmPasswordValue("");
+    setShowPassword(false);
+  }, [mode]);
 
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return undefined;
     let active = true;
     let script = document.querySelector('script[data-movzen-google="true"]');
+    const onGoogleError = () => {
+      if (script) {
+        script.remove();
+        script = null;
+      }
+      if (active) setGoogleState("load-error");
+    };
     const onGoogleReady = () => {
       if (!active || !googleMountRef.current || !window.google?.accounts?.id) return;
       window.google.accounts.id.initialize({
@@ -90,14 +111,16 @@ export default function AuthPage({ mode = "signin" }) {
       script.defer = true;
       script.dataset.movzenGoogle = "true";
       script.addEventListener("load", onGoogleReady);
-      script.addEventListener("error", () => { if (active) setGoogleState("load-error"); }, { once: true });
+      script.addEventListener("error", onGoogleError, { once: true });
       document.head.appendChild(script);
     } else {
       script.addEventListener("load", onGoogleReady);
+      script.addEventListener("error", onGoogleError, { once: true });
     }
     return () => {
       active = false;
       script?.removeEventListener("load", onGoogleReady);
+      script?.removeEventListener("error", onGoogleError);
     };
   }, [acceptAuthSession, isSignup, location.search, navigate]);
 
@@ -130,7 +153,7 @@ export default function AuthPage({ mode = "signin" }) {
   return <main className="auth-page">
     <section className="auth-story-panel">
       <Link className="brand auth-brand" to="/" aria-label="Movzen home"><MovzenLogo /><span>movzen<span className="brand-period">.</span></span></Link>
-      <div className="auth-story-copy"><span className="auth-story-icon"><Clapperboard size={20} /></span><p className="eyebrow">GOOD STORIES. YOUR KIND OF NIGHT.</p><h1>Pick up right<br /><em>where you left off.</em></h1><p>Save the films you love, keep your watchlist close, and make every visit feel like yours.</p></div>
+      <div className="auth-story-copy"><span className="auth-story-icon"><Clapperboard size={20} /></span><p className="eyebrow">GOOD STORIES. YOUR KIND OF NIGHT.</p><p className="auth-story-heading">Pick up right<br /><em>where you left off.</em></p><p>Save the films you love, keep your watchlist close, and make every visit feel like yours.</p></div>
       <div className="auth-film-strip" aria-hidden="true"><span /><span /><span /><span /><span /><span /><span /><span /></div>
       <span className="auth-story-caption"><Sparkles size={13} /> Your next favorite is waiting.</span>
     </section>
@@ -140,7 +163,7 @@ export default function AuthPage({ mode = "signin" }) {
       <div className="auth-form-card">
         <div className="auth-mobile-brand"><Link className="brand" to="/"><MovzenLogo /><span>movzen<span className="brand-period">.</span></span></Link></div>
         <p className="eyebrow">{isSignup ? "JOIN THE MOVZEN CLUB" : "GOOD TO SEE YOU AGAIN"}</p>
-        <h2>{isSignup ? "Create your account." : "Welcome back."}</h2>
+        <h1>{isSignup ? "Create your account." : "Welcome back."}</h1>
         <p className="auth-intro">{isSignup ? "Your watchlist and favorite stories, all in one place." : "Sign in to get back to your personal movie space."}</p>
 
         {GOOGLE_CLIENT_ID ? <div className={busy ? "google-button-mount is-busy" : "google-button-mount"} ref={googleMountRef} aria-label="Continue with Google" /> : <button className="google-preview-button" type="button" disabled aria-label="Continue with Google"><GoogleMark /><span>Continue with Google</span></button>}

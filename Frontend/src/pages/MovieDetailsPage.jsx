@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { ArrowLeft, BookmarkPlus, Check, Clock3, ExternalLink, Image, Play, Star } from "lucide-react";
+import { ArrowLeft, Check, Clock3, ExternalLink, Image, Play, Star } from "lucide-react";
 import { imageUrl } from "../api/tmdb";
 import useApi from "../hooks/useApi";
+import usePageMeta from "../hooks/usePageMeta";
+import { buildMovieMeta } from "../utils/seo";
+import { safeExternalUrl } from "../utils/url";
 import { REGION_OPTIONS, useApp } from "../context/AppContext";
-import { EmptyState, ErrorState, LoadingGrid } from "../components/MovieGrid";
+import MovieGrid, { EmptyState, ErrorState, LoadingGrid } from "../components/MovieGrid";
+import WatchlistAction from "../components/WatchlistAction";
+import MovieRating from "../components/MovieRating";
 
 const providerTypes = ["flatrate", "free", "ads", "rent", "buy"];
 const currency = (amount) => amount ? new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(amount) : "—";
@@ -13,15 +18,14 @@ const formatRuntime = (minutes) => minutes ? Math.floor(minutes / 60) + "h " + (
 export default function MovieDetailsPage() {
   const { id } = useParams();
   const details = useApi("/movies/" + id + "/");
-  const { watchlist, watched, ratings, preferences, updatePreferences, toggleWatchlist, toggleWatched, saveRating } = useApp();
+  const similar = useApi("/movies/" + id + "/similar/?limit=12");
+  const { watched, preferences, updatePreferences, toggleWatched } = useApp();
   const [playing, setPlaying] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
   const [showAllImages, setShowAllImages] = useState(false);
   const [region, setRegion] = useState(preferences.region);
   const movie = details.data;
-  const saved = watchlist.some((item) => String(item.id) === String(id));
   const alreadyWatched = watched.some((item) => String(item.id) === String(id));
-  const userRating = ratings[String(id)]?.rating || "";
   const trailer = movie?.videos?.results?.find((video) => video.site === "YouTube" && ["Trailer", "Teaser"].includes(video.type));
   const cast = movie?.credits?.cast?.slice(0, 12) || [];
   const crew = useMemo(() => {
@@ -29,9 +33,9 @@ export default function MovieDetailsPage() {
     return (movie?.credits?.crew || []).filter((person) => wanted.has(person.job)).slice(0, 12);
   }, [movie?.credits?.crew]);
   const images = useMemo(() => [
-    ...(movie?.images?.backdrops || []).map((asset) => ({ ...asset, kind: "Scene" })),
-    ...(movie?.images?.posters || []).map((asset) => ({ ...asset, kind: "Poster" })),
-    ...(movie?.images?.logos || []).map((asset) => ({ ...asset, kind: "Logo" })),
+    ...(movie?.images?.backdrops || []).filter((asset) => asset?.file_path).map((asset) => ({ ...asset, kind: "Scene" })),
+    ...(movie?.images?.posters || []).filter((asset) => asset?.file_path).map((asset) => ({ ...asset, kind: "Poster" })),
+    ...(movie?.images?.logos || []).filter((asset) => asset?.file_path).map((asset) => ({ ...asset, kind: "Logo" })),
   ], [movie?.images]);
   const visibleImages = showAllImages ? images : images.slice(0, 12);
   const providerResults = movie?.["watch/providers"]?.results || {};
@@ -40,10 +44,30 @@ export default function MovieDetailsPage() {
 
   useEffect(() => setRegion(preferences.region), [preferences.region]);
 
-  useEffect(() => {
-    if (movie?.title) document.title = movie.title + " | Movzen";
-    return () => { document.title = "Movzen | Find your next favorite"; };
-  }, [movie?.title]);
+  const pageMeta = useMemo(() => {
+    if (details.loading) {
+      return {
+        title: "Loading movie | Movzen",
+        description: "Loading movie details on Movzen.",
+        canonicalPath: "",
+        type: "video.movie",
+        image: "",
+        noIndex: false,
+      };
+    }
+    if (details.error || !movie) {
+      return {
+        title: "Movie not found | Movzen",
+        description: "This movie is not available in the current Movzen catalog.",
+        canonicalPath: "",
+        type: "website",
+        image: "",
+        noIndex: true,
+      };
+    }
+    return { ...buildMovieMeta(movie, "", id), noIndex: false };
+  }, [details.loading, details.error, movie, id]);
+  usePageMeta(pageMeta);
 
   useEffect(() => {
     if (!playing && !selectedImage) return undefined;
@@ -56,11 +80,13 @@ export default function MovieDetailsPage() {
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [playing, selectedImage]);
 
-  if (details.loading) return <main className="page-main detail-loading"><LoadingGrid count={3} /></main>;
-  if (details.error) return <main className="page-main"><ErrorState message={details.error} onRetry={details.retry} /></main>;
-  if (!movie) return null;
+  if (details.loading) return <main id="main-content" className="page-main detail-loading"><LoadingGrid count={3} /></main>;
+  if (details.error) return <main id="main-content" className="page-main"><ErrorState message={details.error} onRetry={details.retry} headingLevel="h1" /></main>;
+  if (!movie) return <main id="main-content" className="page-main"><EmptyState title="Movie not found" copy="This movie is not available in the current catalog. Check the title ID or return to discovery." headingLevel="h1" /></main>;
 
   const film = { ...movie, title: movie.title };
+  const homepageUrl = safeExternalUrl(movie.homepage);
+  const providerLinkUrl = safeExternalUrl(providers?.link);
   const director = movie.credits?.crew?.find((person) => person.job === "Director");
   const keywordItems = movie.keywords?.keywords || [];
   const release = movie.release_dates?.results?.find((item) => item.iso_3166_1 === region)?.release_dates?.find((item) => item.certification);
@@ -77,7 +103,7 @@ export default function MovieDetailsPage() {
   const productionCountries = movie.production_countries?.map((item) => item.name).join(" · ");
   const spokenLanguages = movie.spoken_languages?.map((item) => item.english_name || item.name).join(" · ");
 
-  return <main className="detail-main">
+  return <main id="main-content" className="detail-main">
     <Link className="back-link" to="/discover"><ArrowLeft size={15} /> Back to discovery</Link>
     <section className="detail-hero" style={{ backgroundImage: movie.backdrop_path ? "linear-gradient(90deg,rgba(12,14,11,.98) 1%,rgba(12,14,11,.84) 48%,rgba(12,14,11,.18) 100%),linear-gradient(0deg,#10120f,transparent 55%),url(" + imageUrl(movie.backdrop_path, "w1280") + ")" : undefined }}>
       <div className="detail-copy">
@@ -87,10 +113,10 @@ export default function MovieDetailsPage() {
         {movie.tagline && <p className="detail-tagline">{movie.tagline}</p>}
         <p className="detail-overview">{movie.overview || "No synopsis has been added yet."}</p>
         {director && <p className="director-credit">Directed by <strong>{director.name}</strong></p>}
-        <div className="hero-actions"><button className="button button-primary" type="button" onClick={() => toggleWatchlist(film)}>{saved ? <Check size={16} /> : <BookmarkPlus size={16} />}{saved ? "In your watchlist" : "Add to watchlist"}</button><button className="button button-glass" type="button" onClick={() => toggleWatched(film)}><Check size={16} />{alreadyWatched ? "Watched" : "Mark watched"}</button>{trailer && <button className="button button-glass" type="button" onClick={() => setPlaying(true)}><Play size={15} /> {trailer.type === "Teaser" ? "Play teaser" : "Watch trailer"}</button>}{movie.homepage && <a className="button button-glass" href={movie.homepage} target="_blank" rel="noreferrer">Official site <ExternalLink size={14} /></a>}</div>
-        <label className="rating-select">Your rating <select value={userRating} onChange={(event) => saveRating(film, Number(event.target.value))}><option value="">Rate this film</option>{Array.from({ length: 10 }, (_, index) => index + 1).map((rating) => <option value={rating} key={rating}>{rating} / 10</option>)}</select></label>
+        <div className="hero-actions"><WatchlistAction movie={film} /><button className="button button-glass" type="button" onClick={() => toggleWatched(film)}><Check size={16} />{alreadyWatched ? "Watched" : "Mark watched"}</button>{trailer && <button className="button button-glass" type="button" onClick={() => setPlaying(true)}><Play size={15} /> {trailer.type === "Teaser" ? "Play teaser" : "Watch trailer"}</button>}{homepageUrl && <a className="button button-glass" href={homepageUrl} target="_blank" rel="noreferrer">Official site <ExternalLink size={14} /></a>}</div>
+        <MovieRating movie={film} />
       </div>
-      {movie.poster_path && <img className="detail-poster" src={imageUrl(movie.poster_path, "w500")} alt={"Poster for " + movie.title} />}
+      {movie.poster_path && <img className="detail-poster" src={imageUrl(movie.poster_path, "w500")} alt={"Poster for " + movie.title} decoding="async" />}
     </section>
 
     <section className="film-facts" aria-label="Movie information">
@@ -99,22 +125,24 @@ export default function MovieDetailsPage() {
       {spokenLanguages && <div className="film-fact"><span>Spoken languages</span><strong>{spokenLanguages}</strong></div>}
     </section>
 
-    {images.length > 0 && <section className="content-section media-gallery-section"><div className="section-heading"><div><p className="eyebrow"><Image size={14} /> FRAMES FROM THE FILM</p><h2>Gallery <small>{images.length} images</small></h2></div>{images.length > 12 && <button className="text-link gallery-toggle" type="button" onClick={() => setShowAllImages((current) => !current)}>{showAllImages ? "Show fewer" : "Show all images"}</button>}</div><div className="media-gallery">{visibleImages.map((asset, index) => <button className={asset.kind === "Poster" ? "gallery-image gallery-poster" : asset.kind === "Logo" ? "gallery-image gallery-logo" : "gallery-image"} type="button" key={asset.file_path + index} onClick={() => setSelectedImage(asset.file_path)} aria-label={"Open " + asset.kind.toLowerCase() + " image " + (index + 1)}><img src={imageUrl(asset.file_path, asset.kind === "Poster" ? "w500" : "w780")} alt={movie.title + " " + asset.kind.toLowerCase()} loading="lazy" /><span>{asset.kind}</span></button>)}</div></section>}
+    {images.length > 0 && <section className="content-section media-gallery-section"><div className="section-heading"><div><p className="eyebrow"><Image size={14} /> FRAMES FROM THE FILM</p><h2>Gallery <small>{images.length} images</small></h2></div>{images.length > 12 && <button className="text-link gallery-toggle" type="button" onClick={() => setShowAllImages((current) => !current)}>{showAllImages ? "Show fewer" : "Show all images"}</button>}</div><div className="media-gallery">{visibleImages.map((asset, index) => <button className={asset.kind === "Poster" ? "gallery-image gallery-poster" : asset.kind === "Logo" ? "gallery-image gallery-logo" : "gallery-image"} type="button" key={asset.file_path + index} onClick={() => setSelectedImage(asset.file_path)} aria-label={"Open " + asset.kind.toLowerCase() + " image " + (index + 1)}><img src={imageUrl(asset.file_path, asset.kind === "Poster" ? "w500" : "w780")} alt={movie.title + " " + asset.kind.toLowerCase()} loading="lazy" decoding="async" /><span>{asset.kind}</span></button>)}</div></section>}
 
-    {(cast.length > 0 || crew.length > 0) && <section className="cast-section"><div><p className="eyebrow">THE PEOPLE BEHIND THE STORY</p><h2>Cast &amp; crew</h2>{director && <p className="director-credit">Directed by <strong>{director.name}</strong></p>}</div><div className="people-content">{cast.length > 0 && <div className="cast-list">{cast.map((person) => <article className="person-card" key={person.credit_id || person.id}><div className="person-photo">{person.profile_path ? <img src={imageUrl(person.profile_path, "w185")} alt={person.name} loading="lazy" /> : <span>{person.name?.slice(0, 1) || "?"}</span>}</div><strong>{person.name}</strong><small>{person.character || "Cast"}</small></article>)}</div>}{crew.length > 0 && <div className="crew-list"><p className="eyebrow">CREW</p>{crew.map((person) => <span key={person.credit_id || person.id + person.job}><strong>{person.name}</strong><small>{person.job}</small></span>)}</div>}</div></section>}
+    {(cast.length > 0 || crew.length > 0) && <section className="cast-section"><div><p className="eyebrow">CAST AND CREW</p><h2>Cast &amp; crew</h2>{director && <p className="director-credit">Directed by <strong>{director.name}</strong></p>}</div><div className="people-content">{cast.length > 0 && <div className="cast-list">{cast.map((person) => <article className="person-card" key={person.credit_id || person.id}><div className="person-photo">{person.profile_path ? <img src={imageUrl(person.profile_path, "w185")} alt={person.name} loading="lazy" decoding="async" /> : <span>{person.name?.slice(0, 1) || "?"}</span>}</div><strong>{person.name}</strong><small>{person.character || "Cast"}</small></article>)}</div>}{crew.length > 0 && <div className="crew-list"><p className="eyebrow">CREW</p>{crew.map((person) => <span key={person.credit_id || person.id + person.job}><strong>{person.name}</strong><small>{person.job}</small></span>)}</div>}</div></section>}
 
-    {Object.keys(providerResults).length > 0 && <section className="provider-section"><div className="section-heading"><div><p className="eyebrow">WHERE TO WATCH</p><h2>Find it on streaming</h2></div><label className="sort-control">Region <select value={region} onChange={(event) => { setRegion(event.target.value); updatePreferences({ region: event.target.value }); }}>{REGION_OPTIONS.map(([code, name]) => <option value={code} key={code}>{name}</option>)}</select></label></div>{providers?.link && <a className="provider-link" href={providers.link} target="_blank" rel="noreferrer">Availability details <ExternalLink size={14} /></a>}<div className="provider-groups">{providerTypes.map((type) => providers?.[type]?.length ? <div className="provider-group" key={type}><p>{type === "flatrate" ? "Stream" : type === "ads" ? "Watch with ads" : type.charAt(0).toUpperCase() + type.slice(1)}</p><div>{providers[type].map((provider) => <span className="provider-chip" key={provider.provider_id}>{provider.logo_path && <img src={imageUrl(provider.logo_path, "w92")} alt="" loading="lazy" />}<strong>{provider.provider_name}</strong></span>)}</div></div> : null)}</div>{providerTypes.every((type) => !providers?.[type]?.length) && <EmptyState title="No streaming listings here yet" copy="No provider details are available for this title in the selected region." />}</section>}
+    {Object.keys(providerResults).length > 0 && <section className="provider-section"><div className="section-heading"><div><p className="eyebrow">WHERE TO WATCH</p><h2>Find it on streaming</h2></div><label className="sort-control">Region <select value={region} onChange={(event) => { setRegion(event.target.value); updatePreferences({ region: event.target.value }); }}>{REGION_OPTIONS.map(([code, name]) => <option value={code} key={code}>{name}</option>)}</select></label></div>{providerLinkUrl && <a className="provider-link" href={providerLinkUrl} target="_blank" rel="noreferrer">Availability details <ExternalLink size={14} /></a>}<div className="provider-groups">{providerTypes.map((type) => providers?.[type]?.length ? <div className="provider-group" key={type}><p>{type === "flatrate" ? "Stream" : type === "ads" ? "Watch with ads" : type.charAt(0).toUpperCase() + type.slice(1)}</p><div>{providers[type].map((provider) => <span className="provider-chip" key={provider.provider_id}>{provider.logo_path && <img src={imageUrl(provider.logo_path, "w92")} alt="" loading="lazy" decoding="async" />}<strong>{provider.provider_name}</strong></span>)}</div></div> : null)}</div>{providerTypes.every((type) => !providers?.[type]?.length) && <EmptyState title="No streaming listings here yet" copy="No provider details are available for this title in the selected region." />}</section>}
 
-    {movie.production_companies?.length > 0 && <section className="production-section"><p className="eyebrow">PRODUCTION</p><div>{movie.production_companies.map((company) => <span key={company.id}>{company.logo_path ? <img src={imageUrl(company.logo_path, "w185")} alt={company.name} loading="lazy" /> : company.name}</span>)}</div></section>}
-    {movie.belongs_to_collection && <a className="collection-card" href={"https://www.themoviedb.org/collection/" + movie.belongs_to_collection.id} target="_blank" rel="noreferrer">{movie.belongs_to_collection.poster_path && <img src={imageUrl(movie.belongs_to_collection.poster_path, "w185")} alt="" loading="lazy" />}<span><small>PART OF THE COLLECTION</small><strong>{movie.belongs_to_collection.name}</strong></span><ExternalLink size={15} /></a>}
-    {keywordItems.length > 0 && <section className="keyword-section"><p className="eyebrow">STORY ELEMENTS</p><div>{keywordItems.slice(0, 20).map((item) => <span key={item.id}>{item.name}</span>)}</div></section>}
+    {movie.production_companies?.length > 0 && <section className="production-section"><p className="eyebrow">PRODUCTION</p><div>{movie.production_companies.map((company) => <span key={company.id}>{company.logo_path ? <img src={imageUrl(company.logo_path, "w185")} alt={company.name} loading="lazy" decoding="async" /> : company.name}</span>)}</div></section>}
+    {movie.belongs_to_collection && <a className="collection-card" href={"https://www.themoviedb.org/collection/" + movie.belongs_to_collection.id} target="_blank" rel="noreferrer">{movie.belongs_to_collection.poster_path && <img src={imageUrl(movie.belongs_to_collection.poster_path, "w185")} alt="" loading="lazy" decoding="async" />}<span><small>PART OF THE COLLECTION</small><strong>{movie.belongs_to_collection.name}</strong></span><ExternalLink size={15} /></a>}
+    {keywordItems.length > 0 && <section className="keyword-section"><p className="eyebrow">KEYWORDS</p><div>{keywordItems.slice(0, 20).map((item) => <span key={item.id}>{item.name}</span>)}</div></section>}
     {(translatedTitles.length > 0 || alternativeTitles.length > 0) && <section className="keyword-section"><p className="eyebrow">TITLES AROUND THE WORLD</p><div>{translatedTitles.map((item) => <span key={item.iso_639_1 + item.iso_3166_1}>{item.data.title} · {item.english_name || item.iso_639_1}</span>)}{alternativeTitles.map((item, index) => <span key={item.iso_3166_1 + item.title + index}>{item.title} · {item.iso_3166_1}</span>)}</div></section>}
     {externalLinks.length > 0 && <section className="keyword-section"><p className="eyebrow">EXTERNAL DETAILS</p><div>{externalLinks.map(([label, value, makeUrl]) => <a className="external-id-link" href={makeUrl(value)} target="_blank" rel="noreferrer" key={label}>{label}<ExternalLink size={12} /></a>)}</div></section>}
     {lists.length > 0 && <section className="content-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY COLLECTIONS</p><h2>Lists featuring this movie</h2></div></div><div className="community-lists">{lists.map((list) => <a href={"https://www.themoviedb.org/list/" + list.id} target="_blank" rel="noreferrer" key={list.id}><strong>{list.name}</strong><span>{Number(list.item_count || 0).toLocaleString()} titles <ExternalLink size={12} /></span></a>)}</div></section>}
 
     {reviews.length > 0 && <section className="content-section"><div className="section-heading"><div><p className="eyebrow">AUDIENCE NOTES</p><h2>Reviews</h2></div></div><div className="review-grid">{reviews.map((review) => <article className="review-card" key={review.id}><div><strong>{review.author_details?.username || review.author}</strong>{review.author_details?.rating && <span><Star size={12} fill="currentColor" /> {review.author_details.rating}/10</span>}</div><p>{review.content}</p><small>{review.created_at?.slice(0, 10)}</small></article>)}</div></section>}
 
+    <section className="content-section similar-movies-section"><div className="section-heading"><div><p className="eyebrow">IF YOU LIKED THIS FILM</p><h2>Similar movies</h2><p>{similar.data?.source === "local-sample" ? "Genre matches from the small local sample catalog." : "Content matches from the Movzen catalog, with TMDB results used when the local model has no mapping."}</p></div></div>{similar.loading ? <LoadingGrid count={6} /> : similar.error ? <ErrorState message={similar.error} onRetry={similar.retry} /> : similar.data?.results?.length ? <MovieGrid movies={similar.data.results} /> : <EmptyState title="No similar titles found" copy="Try another movie from the discovery catalog." />}</section>
+
     {playing && trailer && <div className="trailer-overlay" role="presentation" onClick={() => setPlaying(false)}><div className="trailer-modal" role="dialog" aria-modal="true" aria-label="Official movie trailer" onClick={(event) => event.stopPropagation()}><button className="trailer-close" type="button" onClick={() => setPlaying(false)} aria-label="Close trailer">×</button><iframe src={"https://www.youtube-nocookie.com/embed/" + trailer.key + "?autoplay=1"} title={movie.title + " official trailer"} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen /></div></div>}
-    {selectedImage && <div className="image-overlay" role="presentation" onClick={() => setSelectedImage(null)}><div className="image-modal" role="dialog" aria-modal="true" aria-label={movie.title + " gallery image"} onClick={(event) => event.stopPropagation()}><button className="trailer-close" type="button" onClick={() => setSelectedImage(null)} aria-label="Close image">×</button><img src={imageUrl(selectedImage, "original")} alt={movie.title + " gallery"} /></div></div>}
+    {selectedImage && <div className="image-overlay" role="presentation" onClick={() => setSelectedImage(null)}><div className="image-modal" role="dialog" aria-modal="true" aria-label={movie.title + " gallery image"} onClick={(event) => event.stopPropagation()}><button className="trailer-close" type="button" onClick={() => setSelectedImage(null)} aria-label="Close image">×</button><img src={imageUrl(selectedImage, "original")} alt={movie.title + " gallery"} decoding="async" /></div></div>}
   </main>;
 }

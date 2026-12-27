@@ -17,7 +17,9 @@ This file records the approved technology stack for the Movie Recommendation Sys
 
 ## Database
 
-- MongoDB
+- MongoDB (`django-mongodb-backend`) for accounts, sessions, scoped admin records, watchlists, and account-scoped movie activity
+
+For production, configure Django against a durable MongoDB deployment (e.g., Atlas or managed replica set) before relying on account activity across restarts or multiple application instances. Legacy SQLite files in older local setups are not used by the active configuration.
 
 ## Machine learning
 

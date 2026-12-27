@@ -1,4 +1,7 @@
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+let activitySyncQueue = Promise.resolve();
+let activityAccountId = null;
+let cachedCsrfToken = "";
 
 function readCookie(name) {
   const prefix = name + "=";
@@ -6,20 +9,39 @@ function readCookie(name) {
   return part ? decodeURIComponent(part.slice(prefix.length)) : "";
 }
 
-async function request(path, { method = "GET", body } = {}) {
-  if (method !== "GET" && !readCookie("csrftoken")) {
-    await fetch(API_ROOT + "/auth/session/", { credentials: "include", headers: { Accept: "application/json" } });
+function captureCsrfToken(response) {
+  const headerToken = response?.headers?.get?.("X-CSRFToken");
+  if (headerToken) cachedCsrfToken = headerToken;
+  else {
+    const cookieToken = readCookie("csrftoken");
+    if (cookieToken) cachedCsrfToken = cookieToken;
   }
+}
+
+function getCsrfToken() {
+  return readCookie("csrftoken") || cachedCsrfToken;
+}
+
+async function request(path, { method = "GET", body } = {}) {
+  if (method !== "GET" && !getCsrfToken()) {
+    const sessionResponse = await fetch(API_ROOT + "/auth/session/", {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    captureCsrfToken(sessionResponse);
+  }
+  const csrfToken = method !== "GET" ? getCsrfToken() : "";
   const response = await fetch(API_ROOT + path, {
     method,
     credentials: "include",
     headers: {
       Accept: "application/json",
       ...(body ? { "Content-Type": "application/json" } : {}),
-      ...(method !== "GET" && readCookie("csrftoken") ? { "X-CSRFToken": readCookie("csrftoken") } : {}),
+      ...(csrfToken ? { "X-CSRFToken": csrfToken } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+  captureCsrfToken(response);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.detail || "Account service is unavailable. Please try again.");
   return payload;
@@ -30,4 +52,47 @@ export const signUpWithEmail = (name, email, password) => request("/auth/signup/
 export const signInWithEmail = (email, password) => request("/auth/login/", { method: "POST", body: { email, password } });
 export const signInWithGoogle = (credential) => request("/auth/google/", { method: "POST", body: { credential } });
 export const updateAccountProfile = (profile) => request("/auth/profile/", { method: "PUT", body: profile });
-export const signOutFromAccount = () => request("/auth/logout/", { method: "POST", body: {} });
+export const signOutFromAccount = async () => {
+  try {
+    return await request("/auth/logout/", { method: "POST", body: {} });
+  } finally {
+    cachedCsrfToken = "";
+  }
+};
+export const getAdminOverview = () => request("/admin/overview/");
+export const getAdminUsers = ({ query = "", role = "", tier = "", page = 1, limit = 50 } = {}) => {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set("query", query.trim());
+  if (role) params.set("role", role);
+  if (tier) params.set("tier", tier);
+  if (page > 1) params.set("page", String(page));
+  if (limit !== 50) params.set("limit", String(limit));
+  const suffix = params.toString();
+  return request("/admin/users/" + (suffix ? "?" + suffix : ""));
+};
+export const updateAdminUserTier = (userId, tier) => request(`/admin/users/${encodeURIComponent(userId)}/tier/`, { method: "PUT", body: { tier } });
+export const getMovieActivity = () => request("/activity/");
+export const getWatchlists = () => request("/watchlists/");
+export const saveWatchlists = (value, accountId = activityAccountId) => {
+  const expectedAccountId = accountId == null ? null : String(accountId);
+  const operation = activitySyncQueue.catch(() => {}).then(() => {
+    if (!expectedAccountId || activityAccountId !== expectedAccountId) return null;
+    return request("/watchlists/", { method: "PUT", body: value });
+  });
+  activitySyncQueue = operation;
+  return operation;
+};
+export const setMovieActivityAccount = (id) => { activityAccountId = id == null ? null : String(id); };
+export const saveMovieActivity = (items, replace = true, accountId = activityAccountId) => {
+  const expectedAccountId = accountId == null ? null : String(idOrNull(accountId));
+  const operation = activitySyncQueue.catch(() => {}).then(() => {
+    if (!expectedAccountId || activityAccountId !== expectedAccountId) return { results: [] };
+    return request("/activity/sync/", { method: "POST", body: { items, replace } });
+  });
+  activitySyncQueue = operation;
+  return operation;
+};
+
+function idOrNull(value) {
+  return value == null ? null : String(value);
+}

@@ -1,32 +1,42 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useSearchParams } from "react-router";
 import { ArrowRight, ArrowUp, Clock3, UserPlus, UserRound, X } from "lucide-react";
-import { AppProvider } from "./context/AppContext";
+import { AppProvider, useApp } from "./context/AppContext";
 import Navbar from "./components/Navbar";
 import HomePage from "./pages/HomePage";
-import DiscoverPage from "./pages/DiscoverPage";
-import MoviesPage from "./pages/MoviesPage";
-import RecommendationsPage from "./pages/RecommendationsPage";
-import WatchlistPage from "./pages/WatchlistPage";
-import HistoryPage from "./pages/HistoryPage";
-import PaymentsPage from "./pages/PaymentsPage";
-import MovieDetailsPage from "./pages/MovieDetailsPage";
-import ProfilePage from "./pages/ProfilePage";
-import SeriesPage from "./pages/SeriesPage";
-import SeriesDetailsPage from "./pages/SeriesDetailsPage";
-import SettingsPage from "./pages/SettingsPage";
-import PersonalizationPage from "./pages/PersonalizationPage";
-import AuthPage from "./pages/AuthPage";
 import MovzenLogo from "./components/MovzenLogo";
-import { useApp } from "./context/AppContext";
 import "./styles.css";
+import "./feature-styles.css";
+
+const DiscoverPage = lazy(() => import("./pages/DiscoverPage"));
+const MoviesPage = lazy(() => import("./pages/MoviesPage"));
+const RecommendationsPage = lazy(() => import("./pages/RecommendationsPage"));
+const WatchlistPage = lazy(() => import("./pages/WatchlistPage"));
+const HistoryPage = lazy(() => import("./pages/HistoryPage"));
+const PaymentsPage = lazy(() => import("./pages/PaymentsPage"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
+const MovieDetailsPage = lazy(() => import("./pages/MovieDetailsPage"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+const SeriesPage = lazy(() => import("./pages/SeriesPage"));
+const SeriesDetailsPage = lazy(() => import("./pages/SeriesDetailsPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const PersonalizationPage = lazy(() => import("./pages/PersonalizationPage"));
+const AuthPage = lazy(() => import("./pages/AuthPage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
   useEffect(() => {
     const behavior = document.documentElement.dataset.reduceMotion === "true" ? "auto" : "smooth";
     if (hash) {
-      requestAnimationFrame(() => document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ behavior }));
+      requestAnimationFrame(() => {
+        try {
+          const id = decodeURIComponent(hash.slice(1));
+          document.getElementById(id)?.scrollIntoView({ behavior });
+        } catch {
+          window.scrollTo({ top: 0, behavior });
+        }
+      });
     } else {
       window.scrollTo({ top: 0, behavior });
     }
@@ -34,12 +44,29 @@ function ScrollToTop() {
   return null;
 }
 
-function Footer() {
+function FloatingScrollToTop() {
+  const [visible, setVisible] = useState(() => window.scrollY > 120);
+
+  useEffect(() => {
+    const updateVisibility = () => setVisible(window.scrollY > 120);
+    updateVisibility();
+    window.addEventListener("scroll", updateVisibility, { passive: true });
+    return () => window.removeEventListener("scroll", updateVisibility);
+  }, []);
+
+  if (!visible) return null;
   const scrollToTop = () => {
     const behavior = document.documentElement.dataset.reduceMotion === "true" ? "auto" : "smooth";
-    window.scrollTo({ top: 0, behavior });
+    const scrollRoot = document.scrollingElement || document.documentElement;
+    if (typeof scrollRoot.scrollTo === "function") scrollRoot.scrollTo({ top: 0, behavior });
+    else window.scrollTo({ top: 0, behavior });
   };
-  return <footer className="site-footer"><Link className="brand" to="/"><MovzenLogo compact /><span>movzen<span className="brand-period">.</span></span></Link><p>Stories worth staying in for.</p><a className="tmdb-attribution" href="https://www.themoviedb.org" target="_blank" rel="noreferrer"><img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg" alt="TMDB" /><span>Movie data &amp; images by TMDB</span></a><small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small><button className="footer-top" type="button" onClick={scrollToTop} aria-label="Scroll to top"><ArrowUp size={16} strokeWidth={1.8} /></button></footer>;
+
+  return <button className="floating-top" type="button" onClick={scrollToTop} aria-label="Scroll to top"><ArrowUp size={18} strokeWidth={1.8} /></button>;
+}
+
+function Footer() {
+  return <footer className="site-footer"><Link className="brand" to="/"><MovzenLogo compact /><span>movzen<span className="brand-period">.</span></span></Link><p>Stories worth staying in for.</p><a className="tmdb-attribution" href="https://www.themoviedb.org" target="_blank" rel="noreferrer"><img width="32" height="23" src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg" alt="TMDB" loading="lazy" decoding="async" /><span>Movie data &amp; images by TMDB</span></a><small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></footer>;
 }
 
 function LegacyGenresRedirect() {
@@ -48,12 +75,37 @@ function LegacyGenresRedirect() {
   return <Navigate to={genre ? "/movies?genre=" + encodeURIComponent(genre) : "/movies"} replace />;
 }
 
+function RouteFallback() {
+  return <main id="main-content" className="auth-check"><span className="auth-check-spinner" /><p>Loading page…</p></main>;
+}
+
 function RecommendationGate() {
-  const { signedIn, authReady } = useApp();
+  const { signedIn, authReady, activityReady, activityError } = useApp();
   const location = useLocation();
-  if (!authReady) return <main className="auth-check"><span className="auth-check-spinner" /><p>Checking your Movzen account…</p></main>;
+  if (!authReady) return <main id="main-content" className="auth-check"><span className="auth-check-spinner" /><p>Checking your Movzen account…</p></main>;
   if (!signedIn) return <Navigate to={"/signin?next=" + encodeURIComponent(location.pathname + location.search)} replace />;
+  if (!activityReady && !activityError) return <main id="main-content" className="auth-check"><span className="auth-check-spinner" /><p>Loading your movie activity…</p></main>;
   return <RecommendationsPage />;
+}
+
+function AdminGate() {
+  const { signedIn, authReady, authUser } = useApp();
+  const location = useLocation();
+  if (!authReady) return <main id="main-content" className="auth-check"><span className="auth-check-spinner" /><p>Checking admin authorization…</p></main>;
+  if (!signedIn) return <Navigate to={"/signin?next=" + encodeURIComponent(location.pathname + location.search)} replace />;
+  if (!authUser?.isAdmin) {
+    return (
+      <main id="main-content" className="page-main">
+        <section className="profile-panel admin-denied-panel">
+          <p className="eyebrow">RESTRICTED AREA</p>
+          <h1>Admin access required.</h1>
+          <p>This area is reserved for authorized Movzen admins.</p>
+          <Link className="quiet-button" to="/">Return home <ArrowRight size={14} /></Link>
+        </section>
+      </main>
+    );
+  }
+  return <AdminPage />;
 }
 
 function GuestAccountPrompt({ enabled, destination }) {
@@ -76,10 +128,34 @@ function GuestAccountPrompt({ enabled, destination }) {
 
   useEffect(() => {
     if (!open) return undefined;
-    dialogRef.current?.focus();
-    const closeOnEscape = (event) => { if (event.key === "Escape") setOpen(false); };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
+    const previousFocus = document.activeElement;
+    const dialog = dialogRef.current;
+    const focusables = () => Array.from(dialog?.querySelectorAll('button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') || []);
+    (focusables()[0] || dialog)?.focus();
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        return;
+      }
+      if (event.key === "Tab") {
+        const items = focusables();
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
   }, [open]);
 
   if (!open) return null;
@@ -101,26 +177,36 @@ function RouteContent() {
   const location = useLocation();
   const { pathname } = location;
   const isAuthPage = pathname === "/signin" || pathname === "/signup";
-  return <><ScrollToTop />{!isAuthPage && <Navbar />}<Routes>
-    <Route path="/" element={<HomePage />} />
-    <Route path="/discover" element={<DiscoverPage />} />
-    <Route path="/movies" element={<MoviesPage />} />
-    <Route path="/movies/:id" element={<MovieDetailsPage />} />
-    <Route path="/series" element={<SeriesPage />} />
-    <Route path="/series/:id" element={<SeriesDetailsPage />} />
-    <Route path="/genres" element={<LegacyGenresRedirect />} />
-    <Route path="/recommendations" element={<RecommendationGate />} />
-    <Route path="/watchlist" element={<WatchlistPage />} />
-    <Route path="/history" element={<HistoryPage />} />
-    <Route path="/payments" element={<PaymentsPage />} />
-    <Route path="/search" element={<Navigate to="/movies" replace />} />
-    <Route path="/profile" element={<ProfilePage />} />
-    <Route path="/settings" element={<SettingsPage />} />
-    <Route path="/personalization" element={<PersonalizationPage />} />
-    <Route path="/signin" element={<AuthPage mode="signin" />} />
-    <Route path="/signup" element={<AuthPage mode="signup" />} />
-    <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes>{!isAuthPage && <><Footer /><GuestAccountPrompt enabled destination={pathname + location.search} /></>}</>;
+  return <>
+    <a className="skip-link" href="#main-content">Skip to main content</a>
+    <ScrollToTop />
+    {!isAuthPage && <Navbar />}
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/discover" element={<DiscoverPage />} />
+        <Route path="/movies" element={<MoviesPage />} />
+        <Route path="/movies/:id" element={<MovieDetailsPage />} />
+        <Route path="/series" element={<SeriesPage />} />
+        <Route path="/series/:id" element={<SeriesDetailsPage />} />
+        <Route path="/genres" element={<LegacyGenresRedirect />} />
+        <Route path="/recommendations" element={<RecommendationGate />} />
+        <Route path="/watchlist" element={<WatchlistPage />} />
+        <Route path="/history" element={<HistoryPage />} />
+        <Route path="/payments" element={<PaymentsPage />} />
+        <Route path="/admin" element={<AdminGate />} />
+        <Route path="/search" element={<Navigate to="/movies" replace />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/personalization" element={<PersonalizationPage />} />
+        <Route path="/signin" element={<AuthPage key="signin" mode="signin" />} />
+        <Route path="/signup" element={<AuthPage key="signup" mode="signup" />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </Suspense>
+    {!isAuthPage && <><Footer /><GuestAccountPrompt enabled destination={pathname + location.search} /></>}
+    <FloatingScrollToTop />
+  </>;
 }
 
 function RouteView() {

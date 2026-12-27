@@ -1,13 +1,17 @@
-import { useEffect } from "react";
 import { Link } from "react-router";
 import { ArrowRight, Check, CircleUserRound, Clapperboard, LogOut, Palette, Settings2, SlidersHorizontal } from "lucide-react";
 import { REGION_OPTIONS, useApp } from "../context/AppContext";
+import usePageMeta from "../hooks/usePageMeta";
 
 export default function SettingsPage() {
   const { profile, signedIn, signOut, preferences, updatePreferences, watchlist, watched, ratings } = useApp();
-  useEffect(() => { document.title = "Settings | Movzen"; }, []);
+  usePageMeta({
+    title: "Settings | Movzen",
+    description: "Manage your Movzen account, streaming region, accessibility, and browsing preferences.",
+    noIndex: true,
+  });
 
-  return <main className="page-main settings-page">
+  return <main id="main-content" className="page-main settings-page">
     <section className="page-heading compact-heading">
       <p className="eyebrow"><Settings2 size={14} /> YOUR MOVZEN</p>
       <h1>Set the scene.<br /><em>Make it yours.</em></h1>
@@ -54,7 +58,7 @@ export default function SettingsPage() {
           <Link to="/history"><strong>{watched.length}</strong><span>Watched titles</span><ArrowRight size={14} /></Link>
           <Link to="/profile"><strong>{Object.keys(ratings).length}</strong><span>Your ratings</span><ArrowRight size={14} /></Link>
         </div>
-        <p className="privacy-note">Your watchlist, ratings, and watched titles currently stay in this browser. Account sync and email reminders are not connected yet.</p>
+        <p className="privacy-note">Guest watchlist, ratings, and watched titles stay on this device. After sign-in, movie activity syncs with your Django account. Email reminders are not connected yet.</p>
       </section>
     </div>
   </main>;

@@ -1,13 +1,26 @@
-import { useEffect } from "react";
 import { Link } from "react-router";
 import { ArrowRight, Check, CreditCard, Crown, ReceiptText, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import usePageMeta from "../hooks/usePageMeta";
+
+const PLAN_LABELS = {
+  free: { name: "Movzen Free", price: "Free" },
+  plus: { name: "Movzen Plus", price: "₹30 / month" },
+  gold: { name: "Movzen Gold", price: "₹50 / month" },
+  premiere: { name: "Movzen Premiere", price: "₹100 / month" },
+};
 
 export default function PaymentsPage() {
-  const { signedIn, profile } = useApp();
-  useEffect(() => { document.title = "Payments | Movzen"; }, []);
+  const { signedIn, profile, authUser } = useApp();
+  const currentTier = authUser?.tier || "free";
+  const currentPlan = PLAN_LABELS[currentTier] || PLAN_LABELS.free;
+  usePageMeta({
+    title: "Payments | Movzen",
+    description: "View your current Movzen plan preview, payment methods, and billing activity.",
+    noIndex: true,
+  });
 
-  return <main className="page-main payments-page">
+  return <main id="main-content" className="page-main payments-page">
     <section className="page-heading compact-heading">
       <p className="eyebrow"><CreditCard size={14} /> ACCOUNT BILLING</p>
       <h1>Simple, clear<br /><em>account billing.</em></h1>
@@ -24,9 +37,9 @@ export default function PaymentsPage() {
     </section>
     <div className="payments-layout">
       <section className="profile-panel payment-plan-panel">
-        <div className="panel-heading"><div><p className="eyebrow">CURRENT PLAN</p><h2>Movzen Free</h2></div><span className="account-state">ACTIVE</span></div>
+        <div className="panel-heading"><div><p className="eyebrow">CURRENT PLAN</p><h2>{currentPlan.name}</h2></div><span className="account-state">ACTIVE</span></div>
         <p>Movie discovery, your watchlist, and personal settings are available with your current account.</p>
-        <div className="payment-plan-details"><span>Plan price<strong>Free</strong></span><span>Account<strong>{signedIn ? profile?.email || "Signed in" : "Guest"}</strong></span></div>
+        <div className="payment-plan-details"><span>Plan price<strong>{currentPlan.price}</strong></span><span>Account<strong>{signedIn ? profile?.email || "Signed in" : "Guest"}</strong></span></div>
         {!signedIn && <Link className="quiet-button" to="/signin">Sign in to connect billing to your account <ArrowRight size={14} /></Link>}
       </section>
       <section className="profile-panel payment-method-panel">

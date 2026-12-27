@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
-import { Clapperboard, Compass, CreditCard, Film, Globe2, Heart, History, LogOut, Menu, Palette, Search, Settings2, Sparkles, Tv, UserRound, X } from "lucide-react";
+import { Clapperboard, Compass, CreditCard, Film, Globe2, Heart, History, LogOut, Menu, Palette, Search, Settings2, ShieldCheck, Sparkles, Tv, UserRound, X } from "lucide-react";
 import MovzenLogo from "./MovzenLogo";
 import { REGION_OPTIONS, useApp } from "../context/AppContext";
+import { getJson, imageUrl } from "../api/tmdb";
 
 const links = [
   { to: "/", label: "Home", icon: Clapperboard, end: true },
@@ -16,7 +17,7 @@ const links = [
 ];
 
 export default function Navbar() {
-  const { profile, signedIn, signOut, preferences, updatePreferences } = useApp();
+  const { profile, signedIn, authUser, signOut, preferences, updatePreferences } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -24,6 +25,8 @@ export default function Navbar() {
   const [regionQuery, setRegionQuery] = useState("");
   const [searchValue, setSearchValue] = useState("");
   const [searchError, setSearchError] = useState("");
+  const [suggestions, setSuggestions] = useState({ query: "", movies: [] });
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const [searchHistory, setSearchHistory] = useState(() => {
     try {
       const stored = JSON.parse(localStorage.getItem("movezen-search-history") || "[]");
@@ -50,6 +53,20 @@ export default function Navbar() {
   useEffect(() => {
     if (searchOpen) searchInputRef.current?.focus();
   }, [searchOpen]);
+
+  const suggestionQuery = searchValue.trim();
+  const matchingMovies = searchOpen && suggestions.query === suggestionQuery ? suggestions.movies : [];
+  useEffect(() => {
+    if (!searchOpen || suggestionQuery.length < 2) return undefined;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      getJson("/movies/search/?query=" + encodeURIComponent(suggestionQuery), controller.signal)
+        .then((data) => {
+          if (!controller.signal.aborted) setSuggestions({ query: suggestionQuery, movies: (data.results || []).slice(0, 6) });
+        }).catch(() => {});
+    }, 250);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [searchOpen, suggestionQuery]);
 
   useEffect(() => {
     try { localStorage.setItem("movezen-search-history", JSON.stringify(searchHistory)); } catch { /* Search still works when storage is unavailable. */ }
@@ -96,6 +113,24 @@ export default function Navbar() {
     setSearchOpen(false);
   };
 
+  const openSuggestion = (movie) => {
+    const title = movie.title || movie.name;
+    if (title) setSearchHistory((current) => [title, ...current.filter((item) => item.toLowerCase() !== title.toLowerCase())].slice(0, 8));
+    navigate("/movies/" + movie.id);
+    setSearchValue(""); setSearchOpen(false); setSearchError(""); setActiveSuggestion(-1);
+  };
+
+  const handleSearchKeys = (event) => {
+    if (!matchingMovies.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveSuggestion((index) => event.key === "ArrowDown" ? (index + 1) % matchingMovies.length : (index <= 0 ? matchingMovies.length - 1 : index - 1));
+    } else if (event.key === "Enter" && activeSuggestion >= 0 && matchingMovies[activeSuggestion]) {
+      event.preventDefault();
+      openSuggestion(matchingMovies[activeSuggestion]);
+    }
+  };
+
   const submitSearch = (event) => {
     event.preventDefault();
     if (!searchOpen) {
@@ -115,7 +150,13 @@ export default function Navbar() {
     setAccountOpen(false);
   };
   const selectedRegion = REGION_OPTIONS.find(([code]) => code === preferences.region)?.[1] || preferences.region;
-  const regionFlag = (code) => String.fromCodePoint(...code.toUpperCase().split("").map((letter) => 127397 + letter.charCodeAt(0)));
+  const [routeAnnouncement, setRouteAnnouncement] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setRouteAnnouncement(document.title || "Movzen");
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname, location.search]);
 
   return (
     <header className="app-header">
@@ -134,22 +175,28 @@ export default function Navbar() {
         <div className="header-tools">
           <div className="region-picker" ref={regionRef}>
             <button className={regionOpen ? "region-trigger active" : "region-trigger"} type="button" onClick={() => setRegionOpen((open) => !open)} aria-label={"Choose streaming region, currently " + selectedRegion} aria-expanded={regionOpen} aria-controls="header-region-popover" title={"Streaming region: " + selectedRegion}>
-              <img className="region-flag" src={`https://flagcdn.com/w40/${preferences.region.toLowerCase()}.png`} alt="" /><span>{preferences.region}</span>
+              <img className="region-flag" width="20" height="14" src={`https://flagcdn.com/w40/${preferences.region.toLowerCase()}.png`} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /><span>{preferences.region}</span>
             </button>
             {regionOpen && <div id="header-region-popover" className="region-popover">
               <p className="eyebrow">YOUR REGION</p>
               <label htmlFor="header-region-search">Movies and streaming availability</label>
               <input id="header-region-search" className="region-search" placeholder="Find a country…" value={regionQuery} onChange={(event) => setRegionQuery(event.target.value)} />
-              <div className="region-options">{REGION_OPTIONS.filter(([, name]) => name.toLowerCase().includes(regionQuery.toLowerCase())).map(([code, name]) => <button type="button" className={preferences.region === code ? "region-option selected" : "region-option"} key={code} onClick={() => { updatePreferences({ region: code }); setRegionOpen(false); setRegionQuery(""); }}><img src={`https://flagcdn.com/w40/${code.toLowerCase()}.png`} alt="" /><span>{name}</span><small>{code}</small></button>)}</div>
+              <div className="region-options">{REGION_OPTIONS.filter(([, name]) => name.toLowerCase().includes(regionQuery.toLowerCase())).map(([code, name]) => <button type="button" className={preferences.region === code ? "region-option selected" : "region-option"} key={code} onClick={() => { updatePreferences({ region: code }); setRegionOpen(false); setRegionQuery(""); }}><img width="20" height="14" src={`https://flagcdn.com/w40/${code.toLowerCase()}.png`} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /><span>{name}</span><small>{code}</small></button>)}</div>
               <small>Used for regional movie discovery and streaming listings.</small>
             </div>}
           </div>
           <form ref={searchRef} className={searchOpen ? "header-search expanded" : "header-search"} role="search" onSubmit={submitSearch}>
-            <input ref={searchInputRef} type="text" value={searchValue} onChange={(event) => { setSearchValue(event.target.value); setSearchError(""); }} placeholder="Search movies…" aria-label="Search movies" aria-hidden={!searchOpen} tabIndex={searchOpen ? 0 : -1} maxLength={100} autoComplete="off" />
+            <input ref={searchInputRef} type="text" value={searchValue} onChange={(event) => { setSearchValue(event.target.value); setSearchError(""); setActiveSuggestion(-1); }} onKeyDown={handleSearchKeys} placeholder="Search movies…" aria-label="Search movies" role="combobox" aria-autocomplete="list" aria-expanded={matchingMovies.length > 0} aria-controls={matchingMovies.length ? "movie-search-suggestions" : undefined} aria-activedescendant={activeSuggestion >= 0 && matchingMovies[activeSuggestion] ? `movie-suggestion-${matchingMovies[activeSuggestion].id}` : undefined} aria-hidden={!searchOpen} tabIndex={searchOpen ? 0 : -1} maxLength={100} autoComplete="off" />
             {searchOpen && searchValue && <button className="header-search-clear" type="button" onClick={() => { setSearchValue(""); setSearchError(""); searchInputRef.current?.focus(); }} aria-label="Clear search text" title="Clear search"><X size={15} /></button>}
             <button className="header-search-button" type="submit" aria-label={searchOpen ? "Submit movie search" : "Open movie search"} aria-expanded={searchOpen} title={searchOpen ? "Search movies" : "Open movie search"}><Search size={18} /></button>
             {searchError && <span className="header-search-error" role="status">{searchError}</span>}
-            {searchOpen && !searchError && searchHistory.length > 0 && <div className="search-history-popover" aria-label="Recent searches">
+            {matchingMovies.length > 0 && <div id="movie-search-suggestions" className="search-history-popover search-suggestions" role="listbox" aria-label="Matching movies">
+              {matchingMovies.map((movie, index) => <button id={`movie-suggestion-${movie.id}`} key={movie.id} type="button" role="option" aria-selected={index === activeSuggestion} className="search-suggestion" onMouseDown={(event) => event.preventDefault()} onClick={() => openSuggestion(movie)}>
+                {movie.poster_path ? <img src={imageUrl(movie.poster_path, "w92")} alt="" /> : <span className="suggestion-placeholder"><Film size={17} /></span>}
+                <span><strong>{movie.title || movie.name}</strong><small>{movie.release_date?.slice(0, 4) || "Movie"}</small></span>
+              </button>)}
+            </div>}
+            {searchOpen && suggestionQuery.length < 2 && !searchError && searchHistory.length > 0 && <div className="search-history-popover" aria-label="Recent searches">
               <div className="search-history-heading"><span><History size={14} /> Recent searches</span><button type="button" onClick={() => setSearchHistory([])}>Clear history</button></div>
               <div className="search-history-list">{searchHistory.map((term) => <div className="search-history-row" key={term}>
                 <button className="search-history-query" type="button" onClick={() => runSearch(term)}><Search size={14} /><span>{term}</span></button>
@@ -159,15 +206,16 @@ export default function Navbar() {
           </form>
           <div className="account-menu-wrap" ref={accountRef} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setAccountOpen(false); }}>
             <button ref={accountButtonRef} className={accountOpen ? "account-trigger active" : "account-trigger"} type="button" onClick={() => setAccountOpen((open) => !open)} aria-label={signedIn ? "Open account menu" : "Sign in or open account menu"} aria-expanded={accountOpen} aria-controls="account-navigation" title={signedIn ? profile?.name || "Your account" : "Sign in"}>
-              {signedIn && profile?.photo ? <img src={profile.photo} alt="" /> : <UserRound size={18} />}
+              {signedIn && profile?.photo ? <img src={profile.photo} alt="" decoding="async" /> : <UserRound size={18} />}
             </button>
             {accountOpen && <nav id="account-navigation" className="account-popover" aria-label="Account navigation">
               <div className="account-popover-heading">
-                <span className="account-avatar-small">{signedIn && profile?.photo ? <img src={profile.photo} alt="" /> : <UserRound size={17} />}</span>
-                <span><strong>{signedIn ? profile?.name || "Your account" : "Welcome to Movzen"}</strong><small>{signedIn ? profile?.email || "Your movie night, your way" : "Guest account"}</small></span>
+                <span className="account-avatar-small">{signedIn && profile?.photo ? <img src={profile.photo} alt="" decoding="async" /> : <UserRound size={17} />}</span>
+                <span><strong>{signedIn ? profile?.name || "Your account" : "Welcome to Movzen"}</strong><small>{signedIn ? (authUser?.isAdmin ? "Admin · Read & tiers" : profile?.email || "Your movie night, your way") : "Guest account"}</small></span>
               </div>
               <div className="account-popover-links">
                 {!signedIn && <Link to="/signin" onClick={closeMenus}><UserRound size={15} />Sign in / create profile</Link>}
+                {authUser?.isAdmin && <Link to="/admin" onClick={closeMenus}><ShieldCheck size={15} />Admin console</Link>}
                 <Link to="/settings" onClick={closeMenus}><Settings2 size={15} />Settings</Link>
                 <Link to="/personalization" onClick={closeMenus}><Palette size={15} />Personalization</Link>
                 <Link to="/profile" onClick={closeMenus}><UserRound size={15} />Edit profile</Link>
@@ -194,7 +242,7 @@ export default function Navbar() {
           ))}
         </nav>
       )}
-      <span className="sr-only" aria-live="polite">{location.pathname}</span>
+      <span className="sr-only" aria-live="polite">{routeAnnouncement}</span>
     </header>
   );
 }

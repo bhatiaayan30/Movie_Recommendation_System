@@ -11,7 +11,8 @@ export default function MovieSection({ eyebrow, title, to, feed, compact = false
   return (
     <section className="content-section">
       <SectionHeader eyebrow={eyebrow} title={title} to={to} />
-      {feed.loading ? <LoadingGrid count={5} /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : movies.length ? <MovieGrid movies={movies} compact={compact} /> : <EmptyState title="No films in this collection yet" copy="Check back soon for more picks from the movie collection." />}
+      {!feed.loading && feed.data?.__demo && <p className="demo-catalog-note" role="status">Showing a small local sample while the live catalog is unavailable.</p>}
+      {feed.loading ? <LoadingGrid count={5} /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : movies.length ? <MovieGrid movies={movies} compact={compact} /> : <EmptyState title={feed.data?.__demo ? "No current titles in the local sample" : "No films in this collection yet"} copy={feed.data?.__demo ? "Current release and streaming data needs a live TMDB connection." : "Check back soon for more picks from the movie collection."} />}
     </section>
   );
 }
