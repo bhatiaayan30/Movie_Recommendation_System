@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 from sklearn.decomposition import TruncatedSVD
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.preprocessing import normalize
 from threadpoolctl import threadpool_limits
 
@@ -31,7 +31,7 @@ def _positive_scale(values):
     return values / values.max() if values.max() > 1e-8 else np.zeros_like(values)
 
 
-def fit_model(ratings, movies, n_components=32, seed=42):
+def fit_model(ratings, movies, n_components=32, seed=42, metadata=None):
     """Fit genre, item similarity, popularity and latent factor components."""
     if ratings.empty:
         raise ValueError("Training ratings are empty.")
@@ -43,12 +43,26 @@ def fit_model(ratings, movies, n_components=32, seed=42):
     legacy_vec = TfidfVectorizer(token_pattern=r"(?u)\b\w+\b", dtype=np.float32)
     legacy_content = legacy_vec.fit_transform(genre_text.str.replace("|", " ", regex=False)).tocsr()
     decades = items["title"].fillna("").str.extract(r"\((\d{4})\)\s*$")[0]
-    def features(genres, year):
+    if metadata is not None:
+        if "movieId" not in metadata or metadata["movieId"].duplicated().any():
+            raise ValueError("Metadata must contain unique MovieLens movieId values.")
+        extra = metadata.set_index("movieId").reindex(ids).fillna("")
+    else:
+        extra = pd.DataFrame(index=range(len(ids)))
+
+    def features(genres, year, row):
         tokens = _genre_tokens(genres)
         if pd.notna(year):
             tokens.append("decade_" + str(int(year) // 10 * 10))
+        for field, prefix in (("keywords", "keyword_"), ("directors", "director_")):
+            for value in str(row.get(field, "")).split("|"):
+                token = re.sub(r"\W+", "_", value.lower()).strip("_")
+                if token:
+                    tokens.append(prefix + token)
+        words = re.findall(r"\b[a-z]{3,}\b", str(row.get("overview", "")).lower())
+        tokens.extend("plot_" + word for word in words[:80] if word not in ENGLISH_STOP_WORDS)
         return " ".join(tokens)
-    text = [features(g, y) for g, y in zip(genre_text, decades)]
+    text = [features(g, y, row) for g, y, (_, row) in zip(genre_text, decades, extra.iterrows())]
     vectorizer = TfidfVectorizer(token_pattern=r"(?u)\b\w+\b", dtype=np.float32)
     content = vectorizer.fit_transform(text).tocsr()
 
@@ -81,7 +95,7 @@ def fit_model(ratings, movies, n_components=32, seed=42):
             "content": content, "legacy_content": legacy_content,
             "vectorizer": vectorizer, "collaborative": collab,
             "popularity": popularity, "factors": svd.components_.T.copy(),
-            "version": 2}
+            "version": 3 if metadata is not None else 2}
 
 
 def score_components(model, history=None, preferred_genres=()):

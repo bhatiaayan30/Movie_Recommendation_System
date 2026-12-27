@@ -27,6 +27,23 @@ Install the experiment dependencies, open JupyterLab from the repository root an
 
 The notebook uses global time periods for training, validation and testing. It tunes weights and diversity on validation data and compares the selected version with the original hybrid and popularity on the later test period. It saves `ML/models/movzen_hybrid_v2.joblib` and preserves the earlier model. The saved model uses MovieLens IDs. The notebook includes examples for a known history and a new user with preferred genres.
 
+## Optional TMDB enrichment
+
+The notebook can add movie overviews, keywords and directors to the content features. MovieLens ratings still supply the collaborative and SVD training signals. The default remains MovieLens-only.
+
+1. Obtain written TMDB permission covering collection, storage and model training for your intended use. Review the applicable MovieLens dataset terms as well.
+2. Install the ML dependencies as shown above. Set `TMDB_ACCESS_TOKEN` in `Backend/.env` or the environment. The collector reads `Data/link.csv` to match MovieLens IDs with TMDB IDs.
+3. After permission is confirmed, collect a small batch from the repository root.
+
+   ```powershell
+   py -3.12 ML/collect_tmdb_metadata.py --permission-confirmed --limit 100
+   ```
+
+   The collector writes `Data/processed/tmdb_metadata.csv` and skips previously saved IDs on subsequent runs. Increase the limit as appropriate for your permission and API limits. Missing matches use the original genre and decade features.
+4. In the setup cell of `ml .ipynb`, set `USE_TMDB_METADATA = True` and `TMDB_TRAINING_PERMISSION_CONFIRMED = True` once permission is confirmed. Run all cells. The enriched model is saved as `ML/models/movzen_hybrid_v3_tmdb.joblib`.
+
+The notebook still requires `Data/movie.csv` and `Data/rating.csv`. Compare held-out metrics with a MovieLens-only run. TMDB metadata is a current snapshot, so it may contain information unavailable at the historical split dates.
+
 ## Training workflow
 
 1. Select a separately licensed dataset and record its source, terms and version.
