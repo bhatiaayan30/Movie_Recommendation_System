@@ -145,7 +145,8 @@ class AuditRegressionTests(TestCase):
         self.assertEqual(response.get("Referrer-Policy"), "strict-origin-when-cross-origin")
 
     @override_settings(MOVZEN_RATE_LIMIT_ENABLED=True)
-    def test_movzen_005_login_rate_limiting_returns_429(self):
+    @patch("movies.rate_limit.time.time", return_value=1_700_000_000.0)
+    def test_movzen_005_login_rate_limiting_returns_429(self, _clock):
         for _ in range(15):
             res = self.client.post(
                 "/api/auth/login/",
