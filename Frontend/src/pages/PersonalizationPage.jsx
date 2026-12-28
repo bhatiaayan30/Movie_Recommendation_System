@@ -1,12 +1,16 @@
-import { useEffect } from "react";
 import { Link } from "react-router";
 import { ArrowLeft, ArrowRight, Palette } from "lucide-react";
 import AppearanceSettingsPanel from "../components/AppearanceSettingsPanel";
+import usePageMeta from "../hooks/usePageMeta";
 
 export default function PersonalizationPage() {
-  useEffect(() => { document.title = "Personalization | Movzen"; }, []);
+  usePageMeta({
+    title: "Personalization | Movzen",
+    description: "Customize your Movzen theme, colors, and typography preferences.",
+    noIndex: true,
+  });
 
-  return <main className="page-main personalization-page">
+  return <main id="main-content" className="page-main personalization-page">
     <Link className="back-link" to="/settings"><ArrowLeft size={14} /> Back to settings</Link>
     <section className="personalization-hero">
       <span className="personalization-orbit orbit-one" aria-hidden="true" />

@@ -2,33 +2,40 @@ import { getDemoResponse } from "./demoCatalog";
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 const markDemo = (value) => value && typeof value === "object" ? { ...value, __demo: true } : value;
+const demoFallback = (path) => {
+  const demo = getDemoResponse(path);
+  if (demo === null) throw new Error("That title is not in the local catalog.");
+  return demo === undefined ? undefined : markDemo(demo);
+};
 
 async function request(path, { signal } = {}) {
   let response;
   try {
     response = await fetch(API_ROOT + path, {
+      credentials: "include",
       headers: { Accept: "application/json" },
       signal,
     });
   } catch (error) {
     if (error.name === "AbortError") throw error;
-    const demo = getDemoResponse(path);
-    if (demo !== undefined) return markDemo(demo);
+    const demo = demoFallback(path);
+    if (demo !== undefined) return demo;
     throw new Error("Movzen could not reach the movie service. Check that the Django API is running.");
   }
 
-  const payload = await response.json().catch(() => ({}));
+  const contentType = response.headers.get("content-type") || "";
+  const payload = await response.json().catch(() => null);
+  // A missing VITE_API_BASE_URL can make Vercel serve index.html for /api/*.
+  // Treat that as a configuration error instead of rendering a misleading empty catalog.
+  if (!contentType.toLowerCase().includes("application/json") || payload === null) {
+    throw new Error("The movie API is not connected. Set VITE_API_BASE_URL to your Django backend URL ending in /api, then redeploy the frontend.");
+  }
   if (!response.ok) {
-    // Keep the local catalog available when a route is missing on an older backend.
-    if (response.status === 404 && (path.startsWith("/series/") || path.startsWith("/people/search/"))) {
-      const demo = getDemoResponse(path);
-      if (demo !== undefined) return markDemo(demo);
-    }
-    // Keep local discovery fully usable on a fresh install with no TMDB token.
-    // If credentials are configured, Django's normal live response takes priority.
-    if (response.status >= 500 && (response.status !== 503 || /TMDB_ACCESS_TOKEN|not configured/i.test(payload.detail || ""))) {
-      const demo = getDemoResponse(path);
-      if (demo !== undefined) return markDemo(demo);
+    // Only fall back to the local sample when the server lacks TMDB credentials;
+    // real upstream 404s and errors must remain visible with accurate messages.
+    if (response.status === 503 && /TMDB_ACCESS_TOKEN|not configured/i.test(payload.detail || "")) {
+      const demo = demoFallback(path);
+      if (demo !== undefined) return demo;
     }
     throw new Error(payload.detail || "The movie service is unavailable right now.");
   }

@@ -17,9 +17,9 @@ This file records the approved technology stack for the Movie Recommendation Sys
 
 ## Database
 
-- Supabase (planned persistent database integration)
+- MongoDB (`django-mongodb-backend`) for accounts, sessions, scoped admin records, watchlists, and account-scoped movie activity
 
-The current Django configuration uses local SQLite for development accounts and sessions. Supabase integration is pending.
+For production, configure Django against a durable MongoDB deployment (e.g., Atlas or managed replica set) before relying on account activity across restarts or multiple application instances. Legacy SQLite files in older local setups are not used by the active configuration.
 
 ## Machine learning
 

@@ -1,8 +1,11 @@
 import json
 from unittest.mock import patch
 
+import pandas as pd
 from django.contrib.auth.models import User
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
+
+from .models import MovieActivity
 
 
 class AccountAuthTests(TestCase):
@@ -94,6 +97,10 @@ class AccountAuthTests(TestCase):
         token = client.cookies["csrftoken"].value
         self.assertEqual(client.put("/api/auth/profile/", profile, content_type="application/json").status_code, 403)
         self.assertEqual(client.put("/api/auth/profile/", profile, content_type="application/json", HTTP_X_CSRFTOKEN=token).status_code, 200)
+        activity = json.dumps({"id": 123, "movie": {"title": "Example"}, "watchlist": True})
+        token = client.cookies["csrftoken"].value
+        self.assertEqual(client.put("/api/activity/123/", activity, content_type="application/json").status_code, 403)
+        self.assertEqual(client.put("/api/activity/123/", activity, content_type="application/json", HTTP_X_CSRFTOKEN=token).status_code, 200)
 
 
 class FilmmakerSearchTests(TestCase):
@@ -182,3 +189,188 @@ class CatalogPaginationTests(TestCase):
         self.assertEqual(payload["total_results"], 10000)
         source_pages = [call.args[1]["page"] for call in tmdb.call_args_list if call.args[0] == "/discover/tv"]
         self.assertEqual(source_pages, [1, 2])
+
+
+class MovieActivityTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="movie-user", email="movie@example.com", password="Cinema-night!2048")
+        self.client.force_login(self.user)
+
+    def test_activity_is_private_and_round_trips_all_flags(self):
+        response = self.client.put("/api/activity/123/", data=json.dumps({
+            "movie": {"title": "Example", "overview": "x" * 2000, "poster_path": "/poster.jpg"},
+            "watchlist": True,
+            "watched": True,
+            "watchedAt": 1_700_000_000_000,
+            "rating": 8,
+        }), content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        saved_movie = response.json()["activity"]["movie"]
+        self.assertEqual({key: saved_movie[key] for key in ("id", "title", "poster_path")}, {"id": 123, "title": "Example", "poster_path": "/poster.jpg"})
+        self.assertEqual(len(saved_movie["overview"]), 1000)
+        self.assertEqual(self.client.get("/api/activity/").json()["results"][0]["rating"], 8)
+
+        other = User.objects.create_user(username="other-user", email="other@example.com", password="Cinema-night!2048")
+        other_client = Client()
+        other_client.force_login(other)
+        self.assertEqual(other_client.get("/api/activity/").json()["results"], [])
+
+    def test_sync_merges_guest_data_and_replace_removes_cleared_items(self):
+        MovieActivity.objects.create(user=self.user, tmdb_movie_id=1, watchlist=True, movie_data={"id": 1, "title": "Saved"})
+        payload = {"items": [{"id": 1, "movie": {"title": "Saved"}, "watched": True, "rating": 9}], "replace": False}
+        response = self.client.post("/api/activity/sync/", data=json.dumps(payload), content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        row = MovieActivity.objects.get(user=self.user, tmdb_movie_id=1)
+        self.assertTrue(row.watchlist)
+        self.assertTrue(row.watched)
+        self.assertEqual(row.rating, 9)
+        self.client.post("/api/activity/sync/", data=json.dumps({"items": [], "replace": True}), content_type="application/json")
+        self.assertFalse(MovieActivity.objects.filter(user=self.user).exists())
+
+    def test_activity_rejects_bad_ratings_duplicate_ids_and_malformed_payloads(self):
+        for body in (
+            {"id": 3, "rating": 11},
+            {"items": [{"id": 4}, {"id": 4}]},
+            {"items": [{"id": -2}]},
+        ):
+            path = "/api/activity/sync/" if "items" in body else "/api/activity/3/"
+            method = self.client.post if "items" in body else self.client.put
+            response = method(path, data=json.dumps(body), content_type="application/json")
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.post("/api/activity/sync/", data="{", content_type="application/json").status_code, 400)
+
+    def test_guest_cannot_read_or_write_activity(self):
+        client = Client()
+        self.assertEqual(client.get("/api/activity/").status_code, 401)
+        self.assertEqual(client.post("/api/activity/sync/", data="{}", content_type="application/json").status_code, 401)
+
+
+class RecommendationEndpointTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.model = None
+        cls.user = User.objects.create_user(username="recommender", email="recommender@example.com", password="Cinema-night!2048")
+        movies = pd.DataFrame([
+            {"movieId": 1, "title": "Action One (2000)", "genres": "Action|Adventure"},
+            {"movieId": 2, "title": "Action Two (2010)", "genres": "Action|Adventure"},
+            {"movieId": 3, "title": "Drama One (1990)", "genres": "Drama"},
+            {"movieId": 4, "title": "Drama Two (2020)", "genres": "Drama"},
+            {"movieId": 5, "title": "Comedy One (2005)", "genres": "Comedy"},
+        ])
+        ratings = pd.DataFrame([
+            {"userId": 1, "movieId": 1, "rating": 5}, {"userId": 1, "movieId": 2, "rating": 4},
+            {"userId": 2, "movieId": 1, "rating": 4}, {"userId": 2, "movieId": 3, "rating": 5},
+            {"userId": 3, "movieId": 2, "rating": 5}, {"userId": 3, "movieId": 4, "rating": 4},
+            {"userId": 4, "movieId": 3, "rating": 4}, {"userId": 4, "movieId": 5, "rating": 5},
+        ])
+        links = pd.DataFrame([{"movieId": mid, "tmdbId": 100 + mid} for mid in range(1, 6)])
+        import sys
+        from pathlib import Path
+        ml_path = str(Path(__file__).resolve().parents[2] / "ML")
+        if ml_path not in sys.path:
+            sys.path.insert(0, ml_path)
+        import recommender
+        cls.model = recommender.fit_model(ratings, movies, links=links, n_components=2)
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    @override_settings(MOVZEN_HYDRATE_RECOMMENDATION_METADATA=False)
+    @patch("movies.recommendation_service.load_model")
+    def test_personalized_recommendations_exclude_rated_watched_and_watchlist_items(self, load_model):
+        load_model.return_value = self.model
+        MovieActivity.objects.create(user=self.user, tmdb_movie_id=101, rating=10, movie_data={"id": 101, "title": "rated"})
+        MovieActivity.objects.create(user=self.user, tmdb_movie_id=102, watched=True, movie_data={"id": 102, "title": "watched"})
+        MovieActivity.objects.create(user=self.user, tmdb_movie_id=103, watchlist=True, movie_data={"id": 103, "title": "saved"})
+        response = self.client.get("/api/recommendations/?limit=2")
+        self.assertEqual(response.status_code, 200)
+        ids = [movie["id"] for movie in response.json()["results"]]
+        self.assertTrue(ids)
+        self.assertTrue(set(ids).isdisjoint({101, 102, 103}))
+        self.assertTrue(all(movie["reason"] and "score" in movie for movie in response.json()["results"]))
+
+    @override_settings(MOVZEN_HYDRATE_RECOMMENDATION_METADATA=False)
+    @patch("movies.recommendation_service.load_model")
+    def test_tmdb_account_rating_is_converted_to_movielens_scale(self, load_model):
+        load_model.return_value = self.model
+        MovieActivity.objects.create(user=self.user, tmdb_movie_id=101, rating=8, movie_data={"id": 101, "title": "Action One"})
+        import recommender
+        with patch("recommender.score_components", wraps=recommender.score_components) as score_components:
+            response = self.client.get("/api/recommendations/?limit=2&diversity=0")
+        self.assertEqual(response.status_code, 200)
+        history = score_components.call_args.args[1]
+        self.assertEqual(history.iloc[0].rating, 4.0)
+
+    def test_recommendations_require_authentication_and_validate_parameters(self):
+        self.client.logout()
+        self.assertEqual(self.client.get("/api/recommendations/").status_code, 401)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get("/api/recommendations/?limit=51").status_code, 400)
+        self.assertEqual(self.client.get("/api/recommendations/?diversity=NaN").status_code, 400)
+
+    @patch("movies.views._tmdb")
+    @patch("movies.recommendation_views.similar_for_tmdb", return_value=[])
+    def test_similar_falls_back_to_tmdb_when_model_has_no_mapping(self, similar_for_tmdb_mock, tmdb):
+        tmdb.return_value = {"results": [{"id": 8, "title": "Similar"}]}
+        response = self.client.get("/api/movies/999/similar/?limit=1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["source"], "tmdb")
+        self.assertEqual(response.json()["results"][0]["id"], 8)
+        similar_for_tmdb_mock.assert_called_once_with(999, limit=1)
+
+
+class CatalogValidationEdgeTests(TestCase):
+    @patch("movies.views._tmdb")
+    def test_discover_rejects_impossible_or_reversed_dates_and_numeric_ranges(self, tmdb):
+        for query in (
+            "primary_release_date.gte=2024-02-30",
+            "primary_release_date.gte=2025-01-01&primary_release_date.lte=2024-01-01",
+            "with_runtime.gte=200&with_runtime.lte=120",
+            "vote_average.gte=9&vote_average.lte=2",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(self.client.get("/api/movies/discover/?" + query).status_code, 400)
+        tmdb.assert_not_called()
+
+    @patch("movies.views._tmdb")
+    def test_series_rejects_impossible_dates_and_runtime_out_of_range(self, tmdb):
+        for query in (
+            "first_air_date.gte=2024-02-30",
+            "with_runtime.gte=900",
+            "with_runtime.gte=80&with_runtime.lte=40",
+            "query=show&with_runtime.gte=bad",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(self.client.get("/api/series/?" + query).status_code, 400)
+        tmdb.assert_not_called()
+
+
+class MovieCacheTests(TestCase):
+    @override_settings(TMDB_ACCESS_TOKEN="test-token")
+    @patch("movies.views.requests.get")
+    def test_tmdb_cache_reuses_successful_response(self, get):
+        from unittest.mock import Mock
+        from django.core.cache import cache
+        from movies.views import _tmdb
+        cache.clear()
+        response = Mock(ok=True, status_code=200)
+        response.json.return_value = {"title": "Cached title"}
+        get.return_value = response
+        self.assertEqual(_tmdb("/movie/10", {"language": "en-US"}), {"title": "Cached title"})
+        self.assertEqual(_tmdb("/movie/10", {"language": "en-US"}), {"title": "Cached title"})
+        get.assert_called_once()
+
+    @override_settings(TMDB_ACCESS_TOKEN="test-token")
+    @patch("movies.views.cache.set", side_effect=RuntimeError("cache unavailable"))
+    @patch("movies.views.cache.get", side_effect=RuntimeError("cache unavailable"))
+    @patch("movies.views.requests.get")
+    def test_tmdb_cache_failure_degrades_to_live_request(self, get, cache_get, cache_set):
+        from unittest.mock import Mock
+        from movies.views import _tmdb
+        response = Mock(ok=True, status_code=200)
+        response.json.return_value = {"title": "Live title"}
+        get.return_value = response
+        self.assertEqual(_tmdb("/movie/11", {}), {"title": "Live title"})
+        get.assert_called_once()
+        cache_get.assert_called_once()
+        cache_set.assert_called_once()

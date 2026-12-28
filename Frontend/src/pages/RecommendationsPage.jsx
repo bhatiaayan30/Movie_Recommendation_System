@@ -1,34 +1,42 @@
-import { useEffect } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { ArrowRight, BrainCircuit, BookmarkPlus, Sparkles } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { REGION_OPTIONS } from "../context/AppContext";
+import useApi from "../hooks/useApi";
+import usePageMeta from "../hooks/usePageMeta";
+import MovieGrid, { EmptyState, ErrorState, LoadingGrid } from "../components/MovieGrid";
 
 export default function RecommendationsPage() {
-  const { ratings, watchlist, watched, preferences } = useApp();
+  const [selectedGenres, setSelectedGenres] = useState([]);
+  const { ratings, watchlist, watched, preferences, activityError, retryActivitySync } = useApp();
+  const genreQuery = selectedGenres.length ? "&genres=" + encodeURIComponent(selectedGenres.join(",")) : "";
+  const recommendations = useApi("/recommendations/?limit=20&diversity=0.12" + genreQuery);
+  const genreOptions = ["Action", "Adventure", "Animation", "Children", "Comedy", "Crime", "Documentary", "Drama", "Fantasy", "Horror", "Mystery", "Romance", "Sci-Fi", "Thriller", "War", "Western"];
   const regionLabel = REGION_OPTIONS.find(([code]) => code === preferences.region)?.[1] || preferences.region;
-  useEffect(() => { document.title = "For you | Movzen"; }, []);
+  usePageMeta({
+    title: "For you | Movzen",
+    description: "Personalized movie recommendations shaped by your ratings on Movzen.",
+    noIndex: true,
+  });
 
-  return <main className="page-main recommendations-page">
+  return <main id="main-content" className="page-main recommendations-page">
     <section className="page-heading compact-heading">
       <p className="eyebrow"><Sparkles size={14} /> YOUR MOVZEN</p>
       <h1>A better kind<br /><em>of movie night.</em></h1>
-      <p>Your personal picks will come from the Movzen recommendation model.</p>
+      <p>Movie picks ranked from your ratings, with watched films kept out of the results.</p>
     </section>
-    <section className="model-empty-state" aria-labelledby="model-empty-title">
-      <span className="model-empty-icon"><BrainCircuit size={23} /></span>
-      <p className="eyebrow">PERSONALIZED FOR YOU</p>
-      <h2 id="model-empty-title">Your recommendation model is not connected yet.</h2>
-      <p>When your ML model is connected, this space will show its movie picks. Movzen will not fill it with generic recommendations.</p>
-      <div className="model-empty-actions">
-        <Link className="button button-primary" to="/discover">Explore the catalog <ArrowRight size={15} /></Link>
-        <Link className="button button-glass" to="/watchlist"><BookmarkPlus size={15} />Open your watchlist</Link>
-      </div>
+    {activityError && <div className="activity-sync-notice" role="status"><span>Your account activity may not be up to date: {activityError}</span><button type="button" className="quiet-button" onClick={retryActivitySync}>Retry activity sync</button></div>}
+    <section className="content-section personalized-results" aria-labelledby="personalized-title">
+      <div className="section-heading"><div><p className="eyebrow"><BrainCircuit size={14} /> PERSONALIZED FOR YOU</p><h2 id="personalized-title">Your next favorites</h2><p>Each pick includes a short note about the signal behind its rank.</p></div></div>
+      <div className="recommendation-genres" role="group" aria-label="Boost genres in recommendations"><span>Lean toward</span>{genreOptions.map((genre) => <button key={genre} className={selectedGenres.includes(genre) ? "genre-chip active" : "genre-chip"} type="button" aria-pressed={selectedGenres.includes(genre)} onClick={() => setSelectedGenres((current) => current.includes(genre) ? current.filter((item) => item !== genre) : [...current, genre].slice(0, 8))}>{genre}</button>)}</div>
+      {recommendations.loading ? <LoadingGrid count={8} /> : recommendations.error ? <ErrorState message={recommendations.error} onRetry={recommendations.retry} /> : recommendations.data?.results?.length ? <MovieGrid movies={recommendations.data.results} showReason /> : <EmptyState title={selectedGenres.length ? "No picks for these genres" : "Add a few movie ratings"} copy={selectedGenres.length ? "Clear a genre choice or try a wider mix." : "Rate films you have seen to give the model a personal signal. Your watchlist and watched titles stay excluded."} />}
+      {!recommendations.loading && <div className="model-empty-actions"><Link className="button button-primary" to="/discover">Explore the catalog <ArrowRight size={15} /></Link><Link className="button button-glass" to="/watchlist"><BookmarkPlus size={15} />Open your watchlist</Link></div>}
     </section>
     <section className="model-library-summary" aria-label="Your movie activity">
       <p className="eyebrow">YOUR MOVIE ACTIVITY</p>
       <div><span><strong>{watchlist.length}</strong> saved to watchlist</span><span><strong>{watched.length}</strong> marked watched</span><span><strong>{Object.keys(ratings).length}</strong> ratings</span></div>
-      <p>Your selected region is {regionLabel}. Your movie browsing and streaming availability use this choice; the future recommendation model can use it once connected.</p>
+      <p>Your selected region is {regionLabel}. It affects streaming availability filters; the current model ranks from your ratings and the MovieLens catalog.</p>
     </section>
   </main>;
 }

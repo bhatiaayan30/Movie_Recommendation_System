@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import auth_views, views
+from . import activity_views, admin_views, auth_views, recommendation_views, views, watchlist_views
 
 urlpatterns = [
     path("auth/session/", auth_views.session, name="auth-session"),
@@ -9,6 +9,14 @@ urlpatterns = [
     path("auth/login/", auth_views.email_login, name="auth-login"),
     path("auth/google/", auth_views.google_login, name="auth-google"),
     path("auth/logout/", auth_views.signout, name="auth-logout"),
+    path("admin/overview/", admin_views.admin_overview, name="admin-overview"),
+    path("admin/users/", admin_views.admin_users, name="admin-users"),
+    path("admin/users/<str:user_id>/tier/", admin_views.admin_update_user_tier, name="admin-user-tier"),
+    path("activity/", activity_views.activity_list, name="movie-activity"),
+    path("activity/sync/", activity_views.activity_sync, name="movie-activity-sync"),
+    path("activity/<int:movie_id>/", activity_views.activity_detail, name="movie-activity-detail"),
+    path("watchlists/", watchlist_views.watchlists, name="watchlists"),
+    path("recommendations/", recommendation_views.personalized, name="personalized-recommendations"),
     path("movies/trending/", views.trending, name="movie-trending"),
     path("movies/popular/", views.popular, name="movie-popular"),
     path("movies/top-rated/", views.top_rated, name="movie-top-rated"),
@@ -17,6 +25,7 @@ urlpatterns = [
     path("movies/search/", views.search, name="movie-search"),
     path("people/search/", views.people_search, name="people-search"),
     path("movies/discover/", views.discover, name="movie-discover"),
+    path("movies/<int:movie_id>/similar/", recommendation_views.similar, name="movie-similar"),
     path("series/", views.series, name="series-catalog"),
     path("series/genres/", views.tv_genres, name="series-genres"),
     path("series/<int:series_id>/", views.series_details, name="series-details"),

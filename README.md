@@ -1,115 +1,232 @@
-# MOVZEN
+# MoveZen (Movzen)
 
-MOVZEN is a movie and television discovery application. It brings catalog browsing, movie details, watchlists, viewing history, profile settings and a future personalized recommendation experience into one interface.
+**Movzen** *(also referred to as **MoveZen**)* is a full-stack movie and TV discovery platform featuring TMDB catalog browsing, multi-watchlist collections, viewing history, decimal movie ratings, hybrid machine-learning recommendations, and role-based owner administration.
 
-The frontend is built with React and Vite. Django provides the local API and requests catalog information from TMDB. Supabase is the chosen database platform for the next stage of development. The current Django configuration still points to a local SQLite database for accounts and sessions. Supabase has not been connected yet.
+For a deep architectural breakdown (diagrams, MongoDB ER schema, data flow, and security model), see [MoveZen_structure.md](MoveZen_structure.md).
 
-## What is available today
+---
 
-### Discover movies and series
+## Tech Stack
 
-The Home and Discover pages introduce the catalog. Movies and Series provide browsing and filtering by available metadata, including genre, year and language. Movie browsing also offers filters for runtime, rating and streaming availability. Detail pages show information such as descriptions, posters, credits and trailers when those fields are available.
-
-The frontend calls Django for catalog requests. Django calls TMDB and briefly caches successful responses. A local demo catalog can provide sample content when TMDB is not configured. Live availability depends on the TMDB service and the network connection.
-
-### Accounts and personal activity
-
-Email signup, sign-in, sign-out and profile updates are implemented through Django. Google sign-in is available when the Google client configuration is supplied. Account names, email addresses and phone numbers currently use the Django database.
-
-Watchlists, watched titles, ratings, profile photos and appearance preferences currently live in browser storage. They can remain on the same device across visits, but they do not yet synchronize between devices or accounts. The For you page requires sign-in and currently displays a placeholder until the recommendation model is connected.
-
-### Appearance and settings
-
-Settings include a streaming region and reduced motion preference. Personalization includes light and dark themes, custom colors and a choice of fonts. Changes are saved on the current device. The Payments page previews possible plans and does not collect payments.
-
-## Project layout
-
-| Location | Purpose |
+| Layer | Technologies |
 | --- | --- |
-| `Frontend/` | React pages, components, styles, browser state and API calls |
-| `Backend/` | Django settings, catalog routes, account endpoints and database migrations |
-| `Data/` | Planned location for raw and prepared recommendation datasets |
-| `ML/` | Training dependencies, data-use guidance and saved model artifacts |
-| `ml .ipynb` | Runnable recommendation training and evaluation notebook |
-| `Docs/` | Project checklist, technology plan and brand notes |
-| `Tests/` | Reserved for additional project tests; Django tests currently live in `Backend/movies/tests.py` |
-| `start-movzen.cmd` | Windows launcher for the local website and API |
+| **Frontend** | React 19, Vite 8, React Router 8, Tailwind CSS 4, Lucide React |
+| **Backend** | Python 3.15, Django 6.1, `django-cors-headers`, `python-dotenv`, `requests`, `google-auth` |
+| **Database** | **MongoDB** (local Community Server 9.x or Atlas) via official `django-mongodb-backend` 6.1.x (`ObjectId` primary keys) |
+| **Cache** | Optional Redis (`django-redis` via `REDIS_URL`), falling back to in-process `LocMemCache` (300s TTL) |
+| **Machine Learning** | NumPy, Pandas, SciPy, scikit-learn (`TfidfVectorizer` + `TruncatedSVD`), `joblib` (offline training adds PyTorch, Matplotlib, Seaborn, JupyterLab) |
+| **External APIs** | TMDB API v3 (proxied exclusively by Django) & Google Identity Services (OAuth ID-token verification) |
+| **Deployment** | Vercel (separate `Frontend/` and `Backend/` projects) |
 
-## Local setup on Windows
+> **Database migration note:** Older documentation referenced SQLite and Supabase. The backend now connects **exclusively to MongoDB** (`Movzen` database by default) for accounts, sessions, profiles, ratings, watched history, watchlists, and owner authorization.
 
-Install Python 3.12 with the Python Launcher, Node.js and either pnpm or npm. Open PowerShell in the repository root.
+---
 
-Install the backend dependencies using the Python version selected by the launcher.
+## Key Features
 
-```powershell
-py -3.12 -m pip install -r Backend/requirements.txt
-```
+- **Live Movie & TV Discovery:** Hero showcase, trending, popular, now playing, top rated, upcoming, airing today, and on-TV catalogs powered by TMDB through Django.
+- **30-Item Composed Catalog Pagination:** Stitches TMDB's 20-item pages into 30-item MoveZen pages (up to 10,000 results / 334 pages) with strict server-side range and date validation.
+- **Rich Filtering & Search:** Genre, decade, release year, language, rating, vote count, runtime, TV status, streaming provider + region, and filmmaker search with live header suggestions.
+- **Guest Mode & Offline Demo Fallback:** Browse immediately without signing in (state saved in `localStorage`). When `TMDB_ACCESS_TOKEN` is missing or the backend is unreachable, a clearly labelled local sample catalog keeps the UI usable.
+- **Accounts & Sync:** Email/password auth (`pbkdf2_sha256` hashing + strict password rules + CSRF protection) and optional Google Sign-In. Guest watchlists and watched history automatically merge into MongoDB on sign-in.
+- **Multiple Watchlists & Decimal Ratings:** Create up to 50 custom named watchlists (up to 5,000 movies each) and rate titles from `1.0` to `10.0` in `0.1` increments (`Decimal128` in MongoDB).
+- **Personalized ML Recommendations (`For you`):** Auth-gated hybrid recommender combining genre/decade TF-IDF content, item-user collaborative similarity, `TruncatedSVD` latent factors, and popularity prior — excluding watched, rated, and watchlisted movies, with genre boost chips, diversity reranking, and plain-English explanations.
+- **Scoped Admin Console (`/admin`):** Dedicated MongoDB `admins` collection granting strictly `admin.users.read` and `admin.users.manage_tier` (no superuser or automatic premium bypass) — account overview, searchable/filterable user directory, and member tier assignment (`free`, `plus`, `gold`, `premiere`).
+- **Personalization:** Live dark/light theme, custom accent/background/surface colors with accent history, 21 Google font choices, streaming region selector, and reduced-motion toggle.
 
-Install the frontend dependencies. Use one package manager for the installation.
+---
 
-```powershell
-Set-Location Frontend
-pnpm install --frozen-lockfile
-Set-Location ..
-```
+## Repository Layout
 
-If you use npm, run `npm ci` inside `Frontend` instead. The repository includes lockfiles for both package managers.
+| Path | Responsibility |
+| --- | --- |
+| `Frontend/` | React 19 + Vite SPA (`src/pages/`, `src/components/`, `src/api/`, `src/context/`, `tests/`) |
+| `Backend/` | Django 6.1 API (`config/`, `movies/`, `mongo_migrations/`, `manage.py`, `requirements.txt`) |
+| `ML/` | Hybrid recommender (`recommender.py`), training CLI (`train.py`), tests, and ignored `models/` artifact |
+| `ml .ipynb` | Chronological train/validation/test evaluation notebook |
+| `Docs/` | [BRAND.md](Docs/BRAND.md), [PROJECT_CHECKLIST.md](Docs/PROJECT_CHECKLIST.md), [QA_MOVZEN_REPORT.md](Docs/QA_MOVZEN_REPORT.md), [TECH_STACK.md](Docs/TECH_STACK.md) |
+| `MoveZen_structure.md` | Detailed architecture, diagrams, schema, API surface & security notes |
+| `start-movzen.cmd` | Windows startup launcher *(see Python version note below)* |
+| `vercel.json` | Root Vercel configuration for building `Frontend/dist` |
 
-### Local configuration
+---
 
-Copy `Backend/.env.example` to `Backend/.env` if the local file does not already exist. Set `DJANGO_DEBUG=true` for local development and provide your TMDB API Read Access Token as the value of `TMDB_ACCESS_TOKEN`. Leave the Google client ID empty if you do not use Google sign-in. Keep local environment files outside version control.
+## Prerequisites
 
-For Google sign-in, set the same web client ID in `Frontend/.env` as `VITE_GOOGLE_CLIENT_ID` and in `Backend/.env` as `GOOGLE_CLIENT_ID`. Add the local frontend origins to the Google client configuration and restart both servers after changing the values.
+- **MongoDB Community Server** running locally on `mongodb://localhost:27017` (or a MongoDB Atlas connection string), optionally inspected with **MongoDB Compass**
+- **Python 3.15** *(matching the active local Django 6.1.4 + `django-mongodb-backend 6.1.0` environment; Django 6.1.x is required to match `django-mongodb-backend 6.1.x`)*
+- **Node.js** with `npm` (or `pnpm`) — pick one package manager consistently for `Frontend/`
+- **TMDB API Read Access Token** (optional for local demo mode, required for live catalogs)
 
-### Start the application
+---
 
-From the repository root, run
+## Local Setup
 
-```powershell
-.\start-movzen.cmd
-```
-
-The launcher applies local Django migrations and opens terminals for Django and Vite. Keep the terminals open while using the app. Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/) for the website. Django listens on port 8000 and the Vite development server forwards API requests to it.
-
-For a manual start, run these commands in the first terminal.
+### 1. Install Backend Dependencies
 
 ```powershell
 Set-Location Backend
-py -3.12 manage.py migrate
-py -3.12 manage.py runserver 127.0.0.1:8000
+py -3.15 -m pip install -r requirements.txt
 ```
 
-In a second terminal, open `Frontend` and run `pnpm dev`. A virtual environment can also be used for manual backend startup. Install the backend requirements and run Django with the Python executable in that environment.
+### 2. Configure `Backend/.env`
 
-### Common startup issues
+Create `Backend/.env` (ignored by Git) with your local configuration:
 
-- If Python cannot be found, run `py --version` and confirm Python 3.12 is installed.
-- If Vite cannot be found, install the frontend dependencies again from `Frontend`.
-- If a port is already in use, close the earlier MOVZEN terminal before starting another copy.
-- If catalog requests fail, check that the backend is running and the local TMDB token is configured. The last local check returned live trending, detail, genre and series data. Search, popular and discover requests also returned connection errors and need another check.
+```dotenv
+DJANGO_DEBUG=true
+DJANGO_SECRET_KEY=replace-with-a-random-local-secret
+DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost
+MOVEZEN_FRONTEND_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
 
-## Catalog routes
+# MongoDB connection (local Compass URI or MongoDB Atlas mongodb+srv://...)
+MONGO_URI=mongodb://localhost:27017/Movzen
+MONGO_DB_NAME=Movzen
 
-The main website routes include `/`, `/discover`, `/movies`, `/movies/:id`, `/series`, `/series/:id`, `/watchlist`, `/history`, `/recommendations`, `/profile`, `/settings`, `/personalization`, `/signin`, `/signup` and `/payments`.
+# Live catalog (leave empty to browse the local demo catalog)
+TMDB_ACCESS_TOKEN=
 
-Django exposes catalog endpoints under `/api/`, including movie search, discover, trending, popular, top rated, upcoming, details, genres, series and watch providers. Account endpoints are under `/api/auth/`. The route definitions are in `Backend/movies/urls.py`.
+# Optional Google Sign-In web client ID (must match Frontend/.env)
+GOOGLE_CLIENT_ID=
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. See the [TMDB documentation](https://developer.themoviedb.org/docs) and [attribution guidance](https://www.themoviedb.org/about/logos-attribution).
+# Optional shared cache (leave empty for per-process LocMemCache)
+REDIS_URL=
 
-## Planned Supabase integration
+# Optional override (defaults to ../ML/models/movzen_hybrid_v3.joblib)
+MOVZEN_MODEL_PATH=
+```
 
-Supabase is the intended persistent database platform. The current code has not yet switched to Supabase. The next implementation should connect Django to the chosen Supabase database workflow, create the required schema and migrate account storage. It should then store watchlists, ratings, watched events and preferences per account.
+*(Never commit `Backend/.env` or place `TMDB_ACCESS_TOKEN` / `MONGO_URI` in `Frontend/`.)*
 
-Plan how guest activity is handled when someone signs in, and verify that account data survives a restart and appears on another device. Decide whether Django authentication remains in use or whether Supabase Auth will be adopted before implementing the account migration. Supabase connection details will be documented once the integration exists.
+### 3. Apply MongoDB Migrations
 
-## Recommendations and machine learning
+Ensure MongoDB is running, then apply the MongoDB migrations from `Backend/`:
 
-The notebook trains a hybrid recommender from the local MovieLens-style files. Version 2 adds signed preferences, release decades, latent factors, validation of weights and diversity reranking. It compares the selected model with the original hybrid and popularity baseline on a later time period. Open `ml .ipynb` in Jupyter and run the cells in order. See [ML/README.md](ML/README.md) for the workflow and data-use notes.
+```powershell
+Set-Location Backend
+py -3.15 manage.py migrate
+```
 
-The For you screen still shows a placeholder. Connecting the saved model to Django and resolving catalog identifiers remain future work.
+Refresh the `Movzen` database in **MongoDB Compass** to inspect the created collections: **`admins`**, `auth_user`, `movies_accountprofile`, `movies_movieactivity`, `movies_watchlistcollection`, `django_session`, and Django permission/migration bookkeeping collections.
 
-## Deployment and next milestones
+### 4. Create / Pre-Authorize Scoped Admin Logins
 
-Vercel configuration is present for the frontend and Django API. The intended setup uses separate projects rooted at `Frontend` and `Backend`. Set `VITE_API_BASE_URL` to the deployed API base URL ending in `/api` and configure the backend environment for the deployed domains. Deployment has not been verified.
+Admin accounts live in the dedicated **`admins`** collection under `Movzen` and hold **only two permissions**: `admin.users.read` and `admin.users.manage_tier` (no Django superuser flags or automatic premium membership). Public email signup never auto-claims admin access.
 
-Before deploying account features, complete the Supabase integration and confirm that persistent account storage works in the deployed environment. Keep the large ML dependencies separate from the API runtime. Review [the project checklist](Docs/PROJECT_CHECKLIST.md) for the broader build plan.
+```powershell
+Set-Location Backend
+# Pre-authorize an email before signup (auto-links on verified Google login, or link via create_owner below)
+py -3.15 manage.py create_owner --email "bhatiayan30@gmail.com" --preauthorize
+py -3.15 manage.py create_owner --email "divitgarg0@gmail.com" --preauthorize
+
+# Create with email/password (hidden prompt), promote an existing account, or revoke access
+py -3.15 manage.py create_owner --email "you@example.com" --name "Your Name"
+py -3.15 manage.py create_owner --email "you@example.com" --promote
+py -3.15 manage.py create_owner --email "you@example.com" --demote
+```
+
+### 5. Install Frontend Dependencies & Configure `Frontend/.env`
+
+```powershell
+Set-Location Frontend
+npm install
+```
+
+Copy `Frontend/.env.example` to `Frontend/.env` if you want Google Sign-In or a custom API base URL:
+
+```dotenv
+VITE_API_BASE_URL=/api
+VITE_GOOGLE_CLIENT_ID=
+```
+
+---
+
+## Running Locally
+
+Start the backend and frontend in two terminals:
+
+**Terminal 1 — Django API (`http://127.0.0.1:8000`)**
+```powershell
+Set-Location Backend
+py -3.15 manage.py runserver 127.0.0.1:8000
+```
+
+**Terminal 2 — React / Vite (`http://127.0.0.1:5173`)**
+```powershell
+Set-Location Frontend
+npm run dev
+```
+
+Vite proxies `/api/*` requests directly to `http://127.0.0.1:8000`. Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/).
+
+> **Windows launcher note:** [start-movzen.cmd](start-movzen.cmd) currently calls `py -3.12`. On machines where Django 6.1.4 and `django-mongodb-backend 6.1.0` are installed under Python 3.15, run the manual commands above with `py -3.15` (or update `start-movzen.cmd` to `-3.15`).
+
+---
+
+## Machine Learning Setup (Optional for Personalized Picks)
+
+The API lazily loads `ML/models/movzen_hybrid_v3.joblib` (gitignored). To train or regenerate it from MovieLens data (`Data/movie.csv`, `Data/link.csv`, and `Data/rating.csv` or the sibling `Movie_recommendation_system_Data/MovieLens 20M Dataset/rating.csv`):
+
+```powershell
+py -3.15 -m pip install -r ML/requirements.txt
+py -3.15 ML/train.py
+```
+
+By default, training bounds collaborative ratings to MovieLens user IDs `≤ 5000` while retaining the full movie catalog. Pass `--max-user-id 0` to train on all users if memory permits. See [ML/README.md](ML/README.md) for dataset licensing notes (keep TMDB data out of ML training unless TMDB grants written permission) and notebook evaluation details (`ml .ipynb`).
+
+---
+
+## Main Routes
+
+### Website Routes (`Frontend/src/App.jsx`)
+`/`, `/discover`, `/movies`, `/movies/:id`, `/series`, `/series/:id`, `/recommendations` *(signed in)*, `/watchlist`, `/history`, `/payments`, `/profile`, `/settings`, `/personalization`, `/signin`, `/signup`, `/admin` *(owner only)*. Legacy `/genres` and `/search` redirect to `/movies`.
+
+### Backend API Routes (`Backend/movies/urls.py`)
+- **Auth:** `/api/auth/session/`, `/api/auth/signup/`, `/api/auth/login/`, `/api/auth/google/`, `/api/auth/profile/`, `/api/auth/logout/`
+- **Owner Admin:** `/api/admin/overview/`, `/api/admin/users/`, `/api/admin/users/<user_id>/tier/`
+- **Activity & Watchlists:** `/api/activity/`, `/api/activity/sync/`, `/api/activity/<movie_id>/`, `/api/watchlists/`
+- **Recommendations:** `/api/recommendations/`, `/api/movies/<movie_id>/similar/`
+- **Catalog Proxy:** `/api/movies/{trending,popular,top-rated,upcoming,now-playing,search,discover}/`, `/api/movies/<movie_id>/`, `/api/people/search/`, `/api/series/`, `/api/series/genres/`, `/api/series/<series_id>/`, `/api/genres/`, `/api/watch/providers/`
+
+---
+
+## Testing & Verification
+
+```powershell
+# Backend (runs against MongoDB using a temporary test_Movzen DB, dropped afterward)
+Set-Location Backend
+py -3.15 manage.py test movies
+
+# Frontend tests & production build
+Set-Location Frontend
+npm test
+npm run build
+
+# ML unit tests (from repository root)
+py -3.15 -m unittest discover -s ML/tests
+```
+
+*(Note: on Windows PowerShell where script execution blocks `npm.ps1`, use `npm.cmd` instead of `npm`.)*
+
+---
+
+## Deployment (Vercel)
+
+Create two Vercel projects from this repository:
+
+1. **Backend** (Root Directory: `Backend/`):
+   - Set `MONGO_URI` (MongoDB Atlas `mongodb+srv://...` recommended), `MONGO_DB_NAME`, a strong random `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS=<backend-domain>`, `TMDB_ACCESS_TOKEN`, `MOVEZEN_FRONTEND_ORIGINS=https://<frontend-domain>`, and optional `GOOGLE_CLIENT_ID`, `REDIS_URL`, `MOVZEN_MODEL_PATH`, and `MOVEZEN_CROSS_SITE_COOKIES`.
+   - Ensure the trained `movzen_hybrid_v3.joblib` artifact is accessible at `MOVZEN_MODEL_PATH` if serving `/api/recommendations/`.
+2. **Frontend** (Root Directory: `Frontend/`, or root `vercel.json`):
+   - Set `VITE_API_BASE_URL=https://<backend-domain>/api` (and `VITE_GOOGLE_CLIENT_ID` if enabling Google Sign-In) for Production and Preview.
+   - `Frontend/vercel.json` handles SPA rewrites.
+
+> **Before deploying cross-domain cookies:** check `Backend/config/settings.py` to remove the duplicate `SESSION_COOKIE_SAMESITE` / `CSRF_COOKIE_SAMESITE` / `*_SECURE` assignments at the bottom so `MOVEZEN_CROSS_SITE_COOKIES=true` takes effect cleanly.
+
+---
+
+## Attribution & Notes
+
+- **TMDB Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB. See [TMDB's API documentation](https://developer.themoviedb.org/docs) and [attribution guidelines](https://www.themoviedb.org/about/logos-attribution).
+- **Pre-existing Git conflicts:** `Docs/TECH_STACK.md`, `Backend/.env.example`, and `ML/README.md` still contain unresolved merge conflict markers from an earlier stash; resolve them when convenient.
+- **Unused legacy file:** `Backend/movezen-local.sqlite3` is no longer used and can be safely deleted.

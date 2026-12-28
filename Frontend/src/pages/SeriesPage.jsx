@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { RotateCcw, Search, Sparkles, Tv } from "lucide-react";
 import useApi from "../hooks/useApi";
+import usePageMeta from "../hooks/usePageMeta";
 import MovieGrid, { EmptyState, ErrorState, LoadingGrid } from "../components/MovieGrid";
 import Pagination from "../components/Pagination";
+import RangeFilter from "../components/RangeFilter";
+import LANGUAGE_OPTIONS from "../languages";
 
 const views = [
   ["popular", "Popular"],
@@ -19,13 +22,15 @@ const fallbackGenres = [
   ["10768", "War & Politics"], ["37", "Western"],
 ];
 
-const languages = [["", "Any language"], ["en", "English"], ["ko", "Korean"], ["ja", "Japanese"], ["hi", "Hindi"], ["es", "Spanish"]];
 const sorts = [["popularity", "Most popular"], ["rating", "Highest rated"], ["newest", "Recently aired"], ["title", "Title A–Z"]];
 const vibes = [["35", "Laugh & unwind"], ["9648", "Mystery mode"], ["10765", "Other worlds"]];
 const decades = Array.from({ length: 15 }, (_, index) => 2020 - index * 10).map((start) => [String(start), `${start}s`]);
+const MAX_EPISODE_RUNTIME = 180;
 
 export default function SeriesPage() {
   const [params, setParams] = useSearchParams();
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
   const [page, setPage] = useState(1);
   const [settledQuery, setSettledQuery] = useState(params.get("query") || "");
   const view = params.get("view") || "popular";
@@ -38,22 +43,52 @@ export default function SeriesPage() {
   const rating = params.get("rating") || "";
   const votes = params.get("votes") || "";
   const runtime = params.get("runtime") || "";
+  const maximumRuntimeParam = params.get("max_runtime") || "";
+  const maximumRuntime = /^\d+$/.test(maximumRuntimeParam) && Number(maximumRuntimeParam) >= 15 && Number(maximumRuntimeParam) <= MAX_EPISODE_RUNTIME ? Number(maximumRuntimeParam) : MAX_EPISODE_RUNTIME;
   const sort = params.get("sort") || (view === "top_rated" ? "rating" : "popularity");
+  const [ratingDraft, setRatingDraft] = useState(rating || "0");
+  const [runtimeDraft, setRuntimeDraft] = useState(String(maximumRuntime));
   const genreFeed = useApi("/series/genres/");
   const genreOptions = genreFeed.data?.genres || fallbackGenres.map(([id, name]) => ({ id, name }));
 
-  useEffect(() => { document.title = "Series | Movzen"; }, []);
+  usePageMeta({
+    title: "TV Series | Movzen",
+    description: "Browse popular, airing today, on-TV, and top-rated TV series by genre, mood, decade, language, and episode length on Movzen.",
+    canonicalPath: "/series",
+    type: "website",
+  });
   useEffect(() => {
     const timer = window.setTimeout(() => setSettledQuery(query), 300);
     return () => window.clearTimeout(timer);
   }, [query]);
-  useEffect(() => { setPage(1); }, [view, query, genre, year, decade, language, status, rating, votes, runtime, sort]);
+  useEffect(() => { setRatingDraft(rating || "0"); }, [rating]);
+  useEffect(() => { setRuntimeDraft(String(maximumRuntime)); }, [maximumRuntime]);
+  useEffect(() => { setPage(1); }, [view, query, genre, year, decade, language, status, rating, votes, runtime, maximumRuntimeParam, sort]);
 
-  const updateParam = (key, value) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
+  const updateParam = (key, value, replace = false) => {
+    const nextValue = value || "";
+    const next = new URLSearchParams(paramsRef.current);
+    if ((next.get(key) || "") === nextValue) return;
+    if (nextValue) next.set(key, nextValue);
     else next.delete(key);
-    setParams(next, { replace: key === "query" });
+    // Reset sort when switching collection tabs so stale sort values don't show in a disabled select.
+    if (key === "view") next.delete("sort");
+    paramsRef.current = next;
+    setParams(next, { replace: replace || key === "query" });
+  };
+  const updateYear = (value) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set("year", value);
+    else next.delete("year");
+    next.delete("decade");
+    setParams(next);
+  };
+  const updateDecade = (value) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set("decade", value);
+    else next.delete("decade");
+    next.delete("year");
+    setParams(next);
   };
 
   const clearFilters = () => {
@@ -81,12 +116,13 @@ export default function SeriesPage() {
     if (runtime === "short") apiParams.set("with_runtime.lte", "29");
     if (runtime === "medium") { apiParams.set("with_runtime.gte", "30"); apiParams.set("with_runtime.lte", "59"); }
     if (runtime === "long") apiParams.set("with_runtime.gte", "60");
+    if (maximumRuntimeParam && maximumRuntime < MAX_EPISODE_RUNTIME) apiParams.set("with_runtime.lte", String(maximumRuntime));
   }
   const feed = useApi("/series/?" + apiParams.toString());
   const results = feed.data?.results || [];
-  const activeFilterCount = [genre, year.length === 4 ? year : decade, language, status, rating, votes, runtime].filter(Boolean).length;
+  const activeFilterCount = [genre, year.length === 4 ? year : decade, language, status, rating, votes, runtime, maximumRuntimeParam].filter(Boolean).length;
 
-  return <main className="page-main series-page">
+  return <main id="main-content" className="page-main series-page">
     <section className="page-heading compact-heading series-heading">
       <p className="eyebrow"><Tv size={14} /> THE SERIES GUIDE</p>
       <h1>Worlds worth<br /><em>coming back to.</em></h1>
@@ -105,6 +141,7 @@ export default function SeriesPage() {
         <label className="sort-control">Sort by <select value={sort} disabled={Boolean(activeQuery) || (["airing_today", "on_tv", "top_rated"].includes(view) && activeFilterCount === 0)} onChange={(event) => updateParam("sort", event.target.value)}>{sorts.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </div>
       {query.trim().length === 1 && <p className="series-search-hint">Enter one more character to search series.</p>}
+      {activeQuery && activeFilterCount > 0 && <p className="demo-catalog-note" role="status">Title search runs across all TV series; catalog filters are paused until you clear the search.</p>}
 
       <div className={activeQuery ? "series-browse-layout searching" : "series-browse-layout"}>
       <aside className="series-filter-sidebar">
@@ -118,10 +155,10 @@ export default function SeriesPage() {
           <label className="sort-control">Genre <select value={genre} onChange={(event) => updateParam("genre", event.target.value)}><option value="">Every genre</option>{genreOptions.filter((item) => item.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="sort-control">First aired <input className="year-filter" value={year} inputMode="numeric" maxLength={4} onChange={(event) => updateParam("year", event.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="Any year" aria-label="Filter first air year" /></label>
           <label className="sort-control">Decade <select value={decade} disabled={year.length === 4} onChange={(event) => updateParam("decade", event.target.value)}>{[["", "Any decade"], ...decades].map(([value, label]) => <option value={value} key={value || "all"}>{label}</option>)}</select></label>
-          <label className="sort-control">Language <select value={language} onChange={(event) => updateParam("language", event.target.value)}>{languages.map(([value, label]) => <option key={value || "all"} value={value}>{label}</option>)}</select></label>
-          <label className="sort-control">Minimum score <select value={rating} onChange={(event) => updateParam("rating", event.target.value)}><option value="">Any score</option><option value="6">6+</option><option value="7">7+</option><option value="8">8+</option><option value="8.5">8.5+</option></select></label>
+          <label className="sort-control">Language <select value={language} onChange={(event) => updateParam("language", event.target.value)}>{LANGUAGE_OPTIONS.map(([value, label]) => <option key={value || "all"} value={value}>{label}</option>)}</select></label>
+          <RangeFilter id="series-minimum-rating" label="Minimum score" value={ratingDraft} min={0} max={10} step={0.5} formatValue={(value) => Number(value) === 0 ? "Any score" : `${Number(value).toFixed(Number(value) % 1 ? 1 : 0)}+ / 10`} scaleLabels={["0 · Any", "5", "10"]} onChange={setRatingDraft} onCommit={(value) => updateParam("rating", value === "0" ? "" : value, true)} />
           <label className="sort-control">Series status <select value={status} onChange={(event) => updateParam("status", event.target.value)}><option value="">Any status</option><option value="Returning Series">Returning</option><option value="In Production">In production</option><option value="Ended">Ended</option></select></label>
-          <label className="sort-control">Episode length <select value={runtime} onChange={(event) => updateParam("runtime", event.target.value)}><option value="">Any length</option><option value="short">Under 30 min</option><option value="medium">30–59 min</option><option value="long">60+ min</option></select></label>
+          <RangeFilter id="series-maximum-runtime" label="Maximum episode length" value={runtimeDraft} min={15} max={MAX_EPISODE_RUNTIME} step={15} formatValue={(value) => Number(value) === MAX_EPISODE_RUNTIME ? "Any length" : `Up to ${value} min`} scaleLabels={["15 min", "90", `${MAX_EPISODE_RUNTIME} · Any`]} onChange={setRuntimeDraft} onCommit={(value) => updateParam("max_runtime", value === String(MAX_EPISODE_RUNTIME) ? "" : value, true)} />
           <label className="sort-control">Minimum votes <select value={votes} onChange={(event) => updateParam("votes", event.target.value)}><option value="">Any number</option><option value="1000">1,000+</option><option value="5000">5,000+</option><option value="10000">10,000+</option></select></label>
           <button className="filter-reset" type="button" onClick={clearFilters}><RotateCcw size={14} /> Clear{activeFilterCount ? ` (${activeFilterCount})` : ""}</button>
         </div>
@@ -130,7 +167,7 @@ export default function SeriesPage() {
 
       <div className="series-results-content"><div className="series-results-heading"><div><p className="eyebrow">{view === "airing_today" ? "FRESH EPISODES" : view === "on_tv" ? "STORIES STILL UNFOLDING" : view === "top_rated" ? "COMMUNITY FAVORITES" : "THE SERIES SHELF"}</p><h2>{query ? `Results for “${query}”` : views.find(([value]) => value === view)?.[1] || "Popular series"}</h2></div><p>{Number(feed.data?.total_results || 0).toLocaleString()} titles</p></div>
 
-      <p className="series-data-note">{feed.data?.__demo ? "Showing a small sample catalog. Add a catalog access token to load more series." : "Use decade and year filters to explore more series across different time periods."}</p>
+      <p className="series-data-note">{feed.data?.__demo ? "Showing a small sample catalog. Current airing and on-TV collections need live TMDB data." : "Use decade and year filters to explore more series across different time periods."}</p>
       {feed.loading ? <LoadingGrid count={15} /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : results.length ? <><MovieGrid movies={results} mediaType="series" /><Pagination page={page} totalPages={feed.data?.total_pages} onChange={setPage} /></> : <EmptyState title="No series match this mix" copy="Try a different title or clear a filter to widen your search." />}
       </div></div>
     </section>
