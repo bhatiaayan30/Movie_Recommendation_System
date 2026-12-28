@@ -37,6 +37,23 @@ Movie activity is account-scoped in MongoDB (`django-mongodb-backend`). The fron
 
 The root `ml .ipynb` uses chronological training, validation, and test windows, passes the full MovieLens-to-TMDB crosswalk to each model fit, and reports ranking quality, catalog coverage, and intra-list genre similarity. It evaluates synthetic cold-start, one-rating, four-rating, and established-history profiles separately. Configuration selection uses the validation established-history cohort; the held-out test comparison remains separate. The notebook atomically saves the same version 3 artifact as the CLI.
 
+### Optional TMDB enrichment
+
+The notebook can optionally add movie overviews, keywords, and directors to the content features. MovieLens ratings still supply the collaborative and SVD training signals. MovieLens-only training (`ML/models/movzen_hybrid_v3.joblib`) remains the default.
+
+1. Obtain written TMDB permission covering collection, storage, and model training for your intended use. Review the applicable MovieLens dataset terms as well.
+2. Install the ML dependencies (`pip install -r ML/requirements.txt`). Set `TMDB_ACCESS_TOKEN` in `Backend/.env` or the environment. The collector reads `Data/link.csv` to match MovieLens IDs with TMDB IDs.
+3. After permission is confirmed, collect a small batch from the repository root:
+
+   ```powershell
+   Backend\.venv\Scripts\python.exe ML/collect_tmdb_metadata.py --permission-confirmed --limit 100
+   ```
+
+   The collector writes `Data/processed/tmdb_metadata.csv` and skips previously saved IDs on subsequent runs. Missing matches use the original genre and decade features.
+4. In the setup cell of `ml .ipynb`, set `USE_TMDB_METADATA = True` and `TMDB_TRAINING_PERMISSION_CONFIRMED = True` once permission is confirmed, then run all cells. The enriched model is saved separately as `ML/models/movzen_hybrid_v3_tmdb.joblib`.
+
+Compare held-out metrics with a MovieLens-only run. TMDB metadata is a current snapshot, so it may contain information unavailable at the historical split dates.
+
 ### Data and limits
 
 The default bounded artifact is a reproducible development baseline, not a claim of production-scale collaborative quality. It is trained on the first 5,000 MovieLens user IDs because the full 20M-rating file is not in the repository. Outbound recommendation titles normalize MovieLens inverted articles and strip non-genre tokens such as `IMAX`; display-only TMDB card hydration (poster/rating) is controlled by `MOVZEN_HYDRATE_RECOMMENDATION_METADATA` and never feeds TMDB data back into ML training. User-specific privacy, deletion, consent, and retention rules should be reviewed before deploying account activity storage beyond a local or controlled environment.

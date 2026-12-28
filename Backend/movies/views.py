@@ -143,19 +143,30 @@ def _catalog_page(request, path, params=None, genre_type="movie"):
         upstream_total_pages = min(int(first.get("total_pages", TMDB_MAX_PAGE) or 0), TMDB_MAX_PAGE)
         second = None
 
-    results = list(first.get("results", []))[skip:skip + CATALOG_PAGE_SIZE]
+    def _append_unique(target, seen_ids, batch):
+        for item in batch:
+            item_id = item.get("id")
+            if item_id is not None and item_id in seen_ids:
+                continue
+            if item_id is not None:
+                seen_ids.add(item_id)
+            target.append(item)
+            if len(target) >= CATALOG_PAGE_SIZE:
+                break
+
+    results = []
+    seen_ids = set()
+    _append_unique(results, seen_ids, list(first.get("results", []))[skip:])
     upstream_total_results = int(first.get("total_results", upstream_total_pages * TMDB_PAGE_SIZE) or 0)
     accessible_results = min(upstream_total_results, upstream_total_pages * TMDB_PAGE_SIZE)
 
     next_upstream_page = upstream_page + 1
     if second is not None and len(results) < CATALOG_PAGE_SIZE:
-        needed = CATALOG_PAGE_SIZE - len(results)
-        results.extend(second.get("results", [])[:needed])
+        _append_unique(results, seen_ids, second.get("results", []))
         next_upstream_page += 1
     while len(results) < CATALOG_PAGE_SIZE and next_upstream_page <= upstream_total_pages:
         next_payload = _tmdb(path, {**base_params, "page": next_upstream_page})
-        needed = CATALOG_PAGE_SIZE - len(results)
-        results.extend(next_payload.get("results", [])[:needed])
+        _append_unique(results, seen_ids, next_payload.get("results", []))
         next_upstream_page += 1
 
     response = {

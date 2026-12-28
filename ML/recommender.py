@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 from sklearn.decomposition import TruncatedSVD
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.preprocessing import normalize
 from threadpoolctl import threadpool_limits
 
@@ -129,6 +129,7 @@ def fit_model(
     links: pd.DataFrame | None = None,
     n_components: int = 32,
     seed: int = 42,
+    metadata: pd.DataFrame | None = None,
 ) -> dict:
     """Fit a sparse hybrid over every catalog movie, including unrated items."""
     clean_ratings = _validated_ratings(ratings)
@@ -146,14 +147,27 @@ def fit_model(
 
     genres = items["genres"].astype(str)
     decades = items["title"].str.extract(r"\((\d{4})\)\s*$")[0]
+    if metadata is not None:
+        if "movieId" not in metadata or metadata["movieId"].duplicated().any():
+            raise ValueError("Metadata must contain unique MovieLens movieId values.")
+        extra = metadata.set_index("movieId").reindex(ids).fillna("")
+    else:
+        extra = pd.DataFrame(index=range(len(ids)))
 
-    def features(value: str, year: object) -> str:
+    def features(value: str, year: object, row: pd.Series) -> str:
         tokens = _genre_tokens(value)
         if pd.notna(year):
             tokens.append("decade_" + str(int(year) // 10 * 10))
+        for field, prefix in (("keywords", "keyword_"), ("directors", "director_")):
+            for item_value in str(row.get(field, "")).split("|"):
+                token = re.sub(r"\W+", "_", item_value.lower()).strip("_")
+                if token:
+                    tokens.append(prefix + token)
+        words = re.findall(r"\b[a-z]{3,}\b", str(row.get("overview", "")).lower())
+        tokens.extend("plot_" + word for word in words[:80] if word not in ENGLISH_STOP_WORDS)
         return " ".join(tokens)
 
-    feature_text = [features(genre, year) for genre, year in zip(genres, decades)]
+    feature_text = [features(genre, year, row) for genre, year, (_, row) in zip(genres, decades, extra.iterrows())]
     content, vectorizer = _tfidf(feature_text)
     legacy_content, _ = _tfidf([genre.replace("|", " ") for genre in genres])
 
@@ -207,6 +221,7 @@ def fit_model(
         "weights": DEFAULT_WEIGHTS,
         "diversity": 0.10,
         "version": MODEL_VERSION,
+        "metadata_enriched": metadata is not None,
     }
 
 

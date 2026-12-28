@@ -46,8 +46,7 @@ For a deep architectural breakdown (diagrams, MongoDB ER schema, data flow, and 
 | `ml .ipynb` | Chronological train/validation/test evaluation notebook |
 | `Docs/` | [BRAND.md](Docs/BRAND.md), [PROJECT_CHECKLIST.md](Docs/PROJECT_CHECKLIST.md), [QA_MOVZEN_REPORT.md](Docs/QA_MOVZEN_REPORT.md), [TECH_STACK.md](Docs/TECH_STACK.md) |
 | `MoveZen_structure.md` | Detailed architecture, diagrams, schema, API surface & security notes |
-| `start-movzen.cmd` | Windows startup launcher *(see Python version note below)* |
-| `vercel.json` | Root Vercel configuration for building `Frontend/dist` |
+| `start-movzen.cmd` | Windows startup launcher (`Backend\.venv` or `py -3.12`) |
 
 ---
 
@@ -217,16 +216,13 @@ Create two Vercel projects from this repository:
 1. **Backend** (Root Directory: `Backend/`):
    - Set `MONGO_URI` (MongoDB Atlas `mongodb+srv://...` recommended), `MONGO_DB_NAME`, a strong random `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS=<backend-domain>`, `TMDB_ACCESS_TOKEN`, `MOVEZEN_FRONTEND_ORIGINS=https://<frontend-domain>`, and optional `GOOGLE_CLIENT_ID`, `REDIS_URL`, `MOVZEN_MODEL_PATH`, and `MOVEZEN_CROSS_SITE_COOKIES`.
    - Ensure the trained `movzen_hybrid_v3.joblib` artifact is accessible at `MOVZEN_MODEL_PATH` if serving `/api/recommendations/`.
-2. **Frontend** (Root Directory: `Frontend/`, or root `vercel.json`):
+2. **Frontend** (Root Directory: `Frontend/`):
    - Set `VITE_API_BASE_URL=https://<backend-domain>/api` (and `VITE_GOOGLE_CLIENT_ID` if enabling Google Sign-In) for Production and Preview.
-   - `Frontend/vercel.json` handles SPA rewrites.
-
-> **Before deploying cross-domain cookies:** check `Backend/config/settings.py` to remove the duplicate `SESSION_COOKIE_SAMESITE` / `CSRF_COOKIE_SAMESITE` / `*_SECURE` assignments at the bottom so `MOVEZEN_CROSS_SITE_COOKIES=true` takes effect cleanly.
+   - `Frontend/vercel.json` sets `"outputDirectory": "dist"`, security headers, and SPA rewrites. (Keep root `vercel.json` removed so Vercel's `Backend/` project does not run frontend install commands.)
 
 ---
 
 ## Attribution & Notes
 
 - **TMDB Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB. See [TMDB's API documentation](https://developer.themoviedb.org/docs) and [attribution guidelines](https://www.themoviedb.org/about/logos-attribution).
-- **Pre-existing Git conflicts:** `Docs/TECH_STACK.md`, `Backend/.env.example`, and `ML/README.md` still contain unresolved merge conflict markers from an earlier stash; resolve them when convenient.
 - **Unused legacy file:** `Backend/movezen-local.sqlite3` is no longer used and can be safely deleted.

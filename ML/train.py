@@ -20,8 +20,9 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "Data"
+LOCAL_RATINGS = DATA_DIR / "rating.csv"
 SIBLING_RATINGS = ROOT.parent / "Movie_recommendation_system_Data" / "MovieLens 20M Dataset" / "rating.csv"
-DEFAULT_RATINGS = SIBLING_RATINGS if SIBLING_RATINGS.exists() else DATA_DIR / "rating.csv"
+DEFAULT_RATINGS = LOCAL_RATINGS if LOCAL_RATINGS.exists() else SIBLING_RATINGS
 DEFAULT_OUTPUT = ROOT / "ML" / "models" / "movzen_hybrid_v3.joblib"
 
 

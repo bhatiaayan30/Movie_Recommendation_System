@@ -20,6 +20,7 @@ __pycache__/
 *.py[cod]
 
 # Local datasets, model artifacts, and editor files
+Data/*.csv
 Data/raw/
 Data/processed/
 ML/models/*.joblib

@@ -15,7 +15,16 @@ if not SECRET_KEY or SECRET_KEY == "replace-this-for-local-development":
     SECRET_KEY = "movezen-local-development-only"
 elif not DEBUG and (len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith("django-insecure-")):
     raise RuntimeError("Set a strong DJANGO_SECRET_KEY (at least 50 characters) before running outside DEBUG mode.")
-ALLOWED_HOSTS = [host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if host.strip()]
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+    if host.strip()
+]
+# Vercel assigns a unique hostname to each deployment. Allow the current
+# deployment and the project's production domain without hard-coding previews.
+for host in (os.getenv("VERCEL_URL", ""), os.getenv("VERCEL_PROJECT_PRODUCTION_URL", "")):
+    if host and host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(host)
 
 INSTALLED_APPS = [
     "config.apps.MongoAuthConfig",

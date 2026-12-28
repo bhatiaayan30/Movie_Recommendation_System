@@ -43,3 +43,24 @@ class SeriesGenreRegressionTests(SimpleTestCase):
         bad = self.client.get("/api/movies/discover/", {"with_genres": "10770|"})
         self.assertEqual(bad.status_code, 400)
         tmdb.assert_not_called()
+
+    @patch("movies.views._tmdb")
+    def test_catalog_page_deduplicates_ids_across_tmdb_pages(self, tmdb):
+        def paged_response(path, params=None):
+            if path == "/genre/tv/list":
+                return {"genres": [{"id": 10765, "name": "Sci-Fi & Fantasy"}]}
+            page = (params or {}).get("page", 1)
+            if page == 1:
+                items = [{"id": i, "name": f"Show {i}", "genre_ids": [10765]} for i in range(1, 21)]
+            else:
+                # Simulate TMDB popularity drift repeating ids 19 and 20 at top of page 2.
+                items = [{"id": i, "name": f"Show {i}", "genre_ids": [10765]} for i in range(19, 39)]
+            return {"page": page, "results": items, "total_pages": 5, "total_results": 100}
+
+        tmdb.side_effect = paged_response
+        response = self.client.get("/api/series/", {"view": "popular", "genre": "10765"})
+        self.assertEqual(response.status_code, 200)
+        ids = [item["id"] for item in response.json()["results"]]
+        self.assertEqual(len(ids), 30)
+        self.assertEqual(len(set(ids)), 30)
+        self.assertEqual(ids, list(range(1, 31)))
