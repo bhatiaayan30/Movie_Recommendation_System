@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import MovieGrid, { EmptyState } from "../components/MovieGrid";
 import { useApp } from "../context/AppContext";
 import usePageMeta from "../hooks/usePageMeta";
+import { getUserInitial } from "../utils/user";
 
 const MAX_AVATAR_PX = 256;
 
@@ -43,6 +44,7 @@ export default function ProfilePage() {
   const [form, setForm] = useState({ name: profile?.name || "", phone: profile?.phone || "", email: profile?.email || "" });
   const [photo, setPhoto] = useState(profile?.photo || "");
   const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState("success");
   const [saving, setSaving] = useState(false);
   usePageMeta({
     title: "Your profile | Movzen",
@@ -66,6 +68,7 @@ export default function ProfilePage() {
     const file = event.target.files?.[0];
     if (!file) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      setMessageType("error");
       setMessage("Choose a JPG, PNG, or WebP photo under 2 MB.");
       event.target.value = "";
       return;
@@ -75,6 +78,7 @@ export default function ProfilePage() {
       setPhoto(compressed);
       setMessage("");
     } catch {
+      setMessageType("error");
       setMessage("That photo couldn’t be opened. Please try another.");
     }
   };
@@ -84,8 +88,10 @@ export default function ProfilePage() {
     setMessage("");
     try {
       await saveProfile({ ...form, photo });
+      setMessageType("success");
       setMessage(signedIn ? "Your Movzen account profile is saved." : "Your Movzen profile is saved on this device.");
     } catch (error) {
+      setMessageType("error");
       setMessage(error.message || "Your profile could not be saved. Please try again.");
     } finally {
       setSaving(false);
@@ -93,6 +99,8 @@ export default function ProfilePage() {
   };
   const ratedMovies = useMemo(() => Object.values(ratings).map((item) => item.movie), [ratings]);
   const displayName = profile?.name || "Your profile";
+  const userInitial = signedIn ? getUserInitial(profile?.name || authUser?.name, profile?.email || authUser?.email) : "";
+  const showUserInitial = signedIn && !photo && Boolean(userInitial);
 
   return <main id="main-content" className="page-main profile-page">
     <section className="page-heading compact-heading"><p className="eyebrow"><UserRound size={14} /> YOUR ACCOUNT</p><h1>Your profile.<br /><em>Your movie life.</em></h1><p>Update the details attached to your Movzen profile and keep your movie history close.</p></section>
@@ -100,12 +108,15 @@ export default function ProfilePage() {
       <section className="profile-panel">
         <div className="panel-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h2>{signedIn ? displayName : "Set up your profile"}</h2></div><div className="profile-account-actions"><span className="profile-status">{signedIn ? (authUser?.isAdmin ? "ADMIN" : "SIGNED IN") : "GUEST"}</span>{signedIn && <button className="quiet-button profile-signout" type="button" onClick={signOut}>Log out</button>}</div></div>
         <form className="account-form" onSubmit={submit}>
-          <label className="photo-upload" htmlFor="account-photo"><span className="photo-preview">{photo ? <img src={photo} alt="Your profile" decoding="async" /> : <UserRound size={22} />}</span><span><strong><Camera size={14} /> Add a profile photo</strong><small>JPG, PNG, or WebP · resized locally</small></span><input id="account-photo" type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePhoto} /></label>
+          <div className="photo-row">
+            <label className="photo-upload" htmlFor="account-photo"><span className={showUserInitial ? "photo-preview is-initial" : "photo-preview"}>{photo ? <img src={photo} alt="Your profile" decoding="async" /> : showUserInitial ? <span className="account-initial" aria-hidden="true">{userInitial}</span> : <UserRound size={22} />}</span><span><strong><Camera size={14} /> {photo ? "Change profile photo" : "Add a profile photo"}</strong><small>JPG, PNG, or WebP · resized locally</small></span><input id="account-photo" type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePhoto} /></label>
+            {photo && <button className="quiet-button photo-remove" type="button" onClick={() => { setPhoto(""); setMessage(""); }}>Remove photo</button>}
+          </div>
           <label>Full name <em>*</em><input required name="name" autoComplete="name" maxLength={150} value={form.name} onChange={update} /></label>
           <label>Phone number<input name="phone" type="tel" autoComplete="tel" inputMode="tel" pattern="\+?[0-9][0-9\(\) .\-]{5,18}[0-9]" title="Enter a valid phone number (7–20 digits and spaces, +, -, parentheses)" value={form.phone} onChange={update} /></label>
           <label>Email address <em>*</em><input required name="email" type="email" autoComplete="email" maxLength={254} value={form.email} onChange={update} /></label>
           <button className="button button-primary" type="submit" disabled={saving}><Check size={15} />{saving ? "Saving…" : "Save profile"}</button>
-          {message && <p className="form-message" role="status">{message}</p>}
+          {message && <p className={messageType === "error" ? "form-message is-error" : "form-message"} role={messageType === "error" ? "alert" : "status"}>{message}</p>}
         </form>
         <p className="privacy-note">{signedIn ? "Your name, email, and phone save to your Django account. Profile photos stay on this device in this preview." : "Guest profile details and photos stay on this device. Sign in to save your account details with Django."}</p>
       </section>

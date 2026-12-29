@@ -129,9 +129,16 @@ USE_I18N = True
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django_mongodb_backend.fields.ObjectIdAutoField"
 
-TMDB_ACCESS_TOKEN = os.getenv("TMDB_ACCESS_TOKEN", "").strip()
+def _clean_env_value(name):
+    value = os.getenv(name, "").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1].strip()
+    return value
+
+
+TMDB_ACCESS_TOKEN = _clean_env_value("TMDB_ACCESS_TOKEN")
 TMDB_API_BASE = "https://api.themoviedb.org/3"
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_ID = _clean_env_value("GOOGLE_CLIENT_ID")
 MOVZEN_MODEL_PATH = Path(os.getenv("MOVZEN_MODEL_PATH", "").strip() or BASE_DIR.parent / "ML" / "models" / "movzen_hybrid_v3.joblib")
 MOVZEN_HYDRATE_RECOMMENDATION_METADATA = os.getenv("MOVZEN_HYDRATE_RECOMMENDATION_METADATA", "true").lower() == "true"
 MOVZEN_PREWARM_MODEL = os.getenv("MOVZEN_PREWARM_MODEL", "true").lower() == "true"

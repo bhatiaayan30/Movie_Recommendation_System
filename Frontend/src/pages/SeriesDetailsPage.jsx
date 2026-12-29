@@ -3,10 +3,12 @@ import { Link, useParams } from "react-router";
 import { ArrowLeft, ArrowUpRight, CalendarDays, Clapperboard, ExternalLink, Star, Tv } from "lucide-react";
 import useApi from "../hooks/useApi";
 import usePageMeta from "../hooks/usePageMeta";
-import { buildSeriesMeta } from "../utils/seo";
+import { buildSeriesJsonLd, buildSeriesMeta } from "../utils/seo";
 import { safeExternalUrl } from "../utils/url";
 import { imageUrl } from "../api/tmdb";
 import { EmptyState, ErrorState, LoadingGrid } from "../components/MovieGrid";
+
+const SITE_URL = import.meta.env.VITE_SITE_URL || "";
 
 export default function SeriesDetailsPage() {
   const { id } = useParams();
@@ -40,7 +42,11 @@ export default function SeriesDetailsPage() {
         noIndex: true,
       };
     }
-    return { ...buildSeriesMeta(show, "", id), noIndex: false };
+    return {
+      ...buildSeriesMeta(show, SITE_URL, id),
+      noIndex: false,
+      jsonLd: buildSeriesJsonLd(show, SITE_URL),
+    };
   }, [feed.loading, feed.error, show, id]);
   usePageMeta(pageMeta);
 
@@ -49,6 +55,7 @@ export default function SeriesDetailsPage() {
   if (!show) return <main id="main-content" className="detail-main series-detail-main"><Link className="back-link" to="/series"><ArrowLeft size={14} /> Back to series</Link><EmptyState title="Series not found" copy="Try another title from the series catalog." headingLevel="h1" /></main>;
 
   const homepageUrl = safeExternalUrl(show.homepage);
+  const imdbId = typeof show.external_ids?.imdb_id === "string" && /^tt\d+$/.test(show.external_ids.imdb_id) ? show.external_ids.imdb_id : "";
   return <main id="main-content" className="detail-main series-detail-main">
     <Link className="back-link" to="/series"><ArrowLeft size={14} /> Back to series</Link>
     <section className="series-detail-hero" style={backdrop ? { "--series-backdrop": `url("${backdrop}")` } : undefined}>
@@ -66,8 +73,8 @@ export default function SeriesDetailsPage() {
         <p className="series-detail-overview">{show.overview || "No synopsis is available for this series yet."}</p>
         <div className="series-detail-actions">
           {homepageUrl && <a className="button button-primary" href={homepageUrl} target="_blank" rel="noreferrer">Official site <ExternalLink size={14} /></a>}
-          {show.external_ids?.imdb_id && <a className="button button-glass" href={`https://www.imdb.com/title/${show.external_ids.imdb_id}/`} target="_blank" rel="noreferrer">IMDb title <ExternalLink size={14} /></a>}
-          <a className="button button-glass" href={`https://www.themoviedb.org/tv/${show.id}`} target="_blank" rel="noreferrer">More series details <ArrowUpRight size={14} /></a>
+          {imdbId && <a className="button button-glass" href={`https://www.imdb.com/title/${imdbId}/`} target="_blank" rel="noreferrer">IMDb title <ExternalLink size={14} /></a>}
+          <a className="button button-glass" href={`https://www.themoviedb.org/tv/${encodeURIComponent(String(show.id))}`} target="_blank" rel="noreferrer">More series details <ArrowUpRight size={14} /></a>
         </div>
       </div>
       {poster && <img className="series-detail-poster" src={poster} alt={`Poster for ${title}`} decoding="async" />}

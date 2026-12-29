@@ -45,7 +45,7 @@ export default function PaymentsPage() {
       <section className="profile-panel payment-method-panel">
         <div className="panel-heading"><div><p className="eyebrow">PAYMENT METHODS</p><h2>Your payment methods</h2></div><CreditCard size={19} /></div>
         <div className="payment-empty-state"><span><ShieldCheck size={18} /></span><div><strong>No payment method saved</strong><p>Movzen is not collecting or storing card details yet.</p></div></div>
-        <p className="privacy-note">Secure payment processing will appear here after a billing provider is connected.</p>
+        <p className="privacy-note">Secure payment processing will appear here after a billing provider is connected. See our <Link className="inline-legal-link" to="/privacy">Privacy Policy</Link> and <Link className="inline-legal-link" to="/terms">Terms of Use</Link> for details.</p>
       </section>
       <section className="profile-panel payment-history-panel">
         <div className="panel-heading"><div><p className="eyebrow">BILLING ACTIVITY</p><h2>Payment history</h2></div><ReceiptText size={19} /></div>

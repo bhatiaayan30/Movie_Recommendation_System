@@ -7,5 +7,6 @@ Disallow: /personalization
 Disallow: /recommendations
 Disallow: /watchlist
 Disallow: /history
+Disallow: /payments
 Disallow: /signin
 Disallow: /signup

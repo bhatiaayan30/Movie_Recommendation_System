@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Replace relative paths below with absolute https://<production-domain> URLs once the final domain (VITE_SITE_URL) is configured. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>/</loc></url>
   <url><loc>/discover</loc></url>
   <url><loc>/movies</loc></url>
   <url><loc>/series</loc></url>
-  <url><loc>/payments</loc></url>
+  <url><loc>/about</loc></url>
+  <url><loc>/privacy</loc></url>
+  <url><loc>/terms</loc></url>
 </urlset>

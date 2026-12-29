@@ -18,7 +18,7 @@ export default class ErrorBoundary extends React.Component {
   render() {
     if (!this.state.hasError) return this.props.children;
     return (
-      <main className="page-main">
+      <main id="main-content" className="page-main">
         <div className="state-card error-state" role="alert">
           <span className="state-icon"><Clapperboard size={21} /></span>
           <h1>Something interrupted this page</h1>

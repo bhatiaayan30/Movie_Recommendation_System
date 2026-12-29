@@ -98,7 +98,7 @@ export default function AdminPage() {
         <p>Signed in as <strong>{authUser?.name || authUser?.email}</strong> with scoped permissions: read users and manage member tiers.</p>
       </section>
 
-      {error && <p className="auth-message" role="alert">{error}</p>}
+      {error && <p className="auth-message admin-error-banner" role="alert">{error}</p>}
       {message && <p className="form-message" role="status">{message}</p>}
 
       <section className="admin-stats-grid" aria-label="Account summary">
@@ -139,7 +139,8 @@ export default function AdminPage() {
           <label className="admin-search-input">
             <Search size={14} />
             <input
-              type="text"
+              type="search"
+              aria-label="Search accounts by name, email, or phone"
               placeholder="Search name, email, or phone…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -164,10 +165,10 @@ export default function AdminPage() {
           <table className="admin-table">
             <thead>
               <tr>
-                <th>Account</th>
-                <th>Role</th>
-                <th>Tier</th>
-                <th>Activity</th>
+                <th scope="col">Account</th>
+                <th scope="col">Role</th>
+                <th scope="col">Tier</th>
+                <th scope="col">Activity</th>
               </tr>
             </thead>
             <tbody>
@@ -190,6 +191,7 @@ export default function AdminPage() {
                   <td>
                     <select
                       aria-label={`Tier for ${user.email}`}
+                      aria-busy={savingId === user.id}
                       value={user.tier}
                       disabled={!canManageTier || savingId === user.id}
                       onChange={(event) => handleTierChange(user.id, event.target.value)}

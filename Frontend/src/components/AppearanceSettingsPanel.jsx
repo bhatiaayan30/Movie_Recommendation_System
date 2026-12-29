@@ -3,9 +3,7 @@ import { Link } from "react-router";
 import { ArrowRight, Settings2 } from "lucide-react";
 import { FONT_OPTIONS, useApp } from "../context/AppContext";
 
-const DARK_APPEARANCE = { theme: "dark", accent: "#c7f36b", background: "#10120f", surface: "#1a1d19" };
-const LIGHT_APPEARANCE = { theme: "light", accent: "#42634b", background: "#f5f4f0", surface: "#ffffff" };
-const DEFAULT_APPEARANCE_RESET = { ...DARK_APPEARANCE, font: "system" };
+import { DARK_APPEARANCE, DEFAULT_APPEARANCE, LIGHT_APPEARANCE } from "../utils/appearance";
 
 export default function AppearanceSettingsPanel({ showSettingsLink = false }) {
   const id = useId();
@@ -21,7 +19,7 @@ export default function AppearanceSettingsPanel({ showSettingsLink = false }) {
       <label htmlFor={id + "-background"}><span>Page background</span><input id={id + "-background"} type="color" value={appearance.background} onChange={(event) => updateAppearance({ background: event.target.value })} /></label>
       <label htmlFor={id + "-surface"}><span>Cards and panels</span><input id={id + "-surface"} type="color" value={appearance.surface} onChange={(event) => updateAppearance({ surface: event.target.value })} /></label>
     </div>
-    <button className="quiet-button reset-preferences" type="button" onClick={() => updateAppearance(DEFAULT_APPEARANCE_RESET)}>Reset appearance</button>
+    <button className="quiet-button reset-preferences" type="button" onClick={() => updateAppearance(DEFAULT_APPEARANCE)}>Reset appearance</button>
     <p className="privacy-note" role="status">Appearance changes save automatically on this device.</p>
     {showSettingsLink && <Link className="text-link settings-manage-link" to="/settings">Manage all settings <ArrowRight size={14} /></Link>}
   </section>;

@@ -2,6 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { getAuthSession, getMovieActivity, getWatchlists, saveMovieActivity, saveWatchlists, setMovieActivityAccount, signOutFromAccount, updateAccountProfile } from "../api/auth";
 import { emptyWatchlists, mergeWatchlists, setListMovie, watchlistMovies } from "../watchlists";
 
+import {
+  DARK_APPEARANCE,
+  DEFAULT_APPEARANCE,
+  computeSurfaceTokens,
+  isValidHexColor,
+  migrateLegacyAccentHistory,
+  migrateLegacyAppearance,
+} from "../utils/appearance";
 const AppContext = createContext(null);
 const read = (key, fallback) => {
   try {
@@ -96,14 +104,6 @@ function ensureFontLoaded(fontKey) {
   document.head.appendChild(link);
 }
 
-const DEFAULT_APPEARANCE = {
-  theme: "dark",
-  accent: "#c7f36b",
-  background: "#10120f",
-  surface: "#1a1d19",
-  font: "system",
-};
-
 const DEFAULT_PREFERENCES = {
   region: "IN",
   reduceMotion: false,
@@ -125,13 +125,13 @@ const normalizePreferences = (value) => {
 };
 
 const normalizeAppearance = (value) => {
-  const next = { ...DEFAULT_APPEARANCE, ...(value && typeof value === "object" ? value : {}) };
-  const validColor = (color) => typeof color === "string" && /^#[\da-f]{6}$/i.test(color);
+  const migrated = migrateLegacyAppearance(value);
+  const next = { ...DEFAULT_APPEARANCE, ...migrated };
   return {
     theme: ["dark", "light"].includes(next.theme) ? next.theme : DEFAULT_APPEARANCE.theme,
-    accent: validColor(next.accent) ? next.accent : DEFAULT_APPEARANCE.accent,
-    background: validColor(next.background) ? next.background : DEFAULT_APPEARANCE.background,
-    surface: validColor(next.surface) ? next.surface : DEFAULT_APPEARANCE.surface,
+    accent: isValidHexColor(next.accent) ? next.accent : DEFAULT_APPEARANCE.accent,
+    background: isValidHexColor(next.background) ? next.background : DEFAULT_APPEARANCE.background,
+    surface: isValidHexColor(next.surface) ? next.surface : DEFAULT_APPEARANCE.surface,
     font: FONT_OPTIONS.some(([font]) => font === next.font) ? next.font : DEFAULT_APPEARANCE.font,
   };
 };
@@ -158,13 +158,12 @@ export function AppProvider({ children }) {
   const [activityError, setActivityError] = useState("");
   const [activityRetry, setActivityRetry] = useState(0);
   const [appearance, setAppearance] = useState(() => normalizeAppearance(read("movezen-appearance", {})));
-  const [accentHistory, setAccentHistory] = useState(() => {
-    const stored = read("movezen-accent-history", [DEFAULT_APPEARANCE.accent]);
-    return Array.isArray(stored) ? [...new Set(stored.filter((color) => typeof color === "string" && /^#[\da-f]{6}$/i.test(color)))].slice(0, 5) : [DEFAULT_APPEARANCE.accent];
-  });
+  const [accentHistory, setAccentHistory] = useState(() => migrateLegacyAccentHistory(read("movezen-accent-history", [DARK_APPEARANCE.accent])));
   const [preferences, setPreferences] = useState(() => normalizePreferences(read("movezen-preferences", {})));
   const skipNextWatchlistSaveRef = useRef(false);
   const skipNextActivitySaveRef = useRef(false);
+  const watchlistsRef = useRef(watchlists);
+  watchlistsRef.current = watchlists;
 
   useEffect(() => {
     if (authReady && !signedIn) persist("movezen-watchlists-guest", watchlists);
@@ -309,42 +308,52 @@ export function AppProvider({ children }) {
   useEffect(() => {
     ensureFontLoaded(appearance.font);
     const root = document.documentElement;
+    const tokens = computeSurfaceTokens(appearance);
     root.dataset.theme = appearance.theme;
     root.style.setProperty("--accent", appearance.accent);
     root.style.setProperty("--page-bg", appearance.background);
     root.style.setProperty("--panel-bg", appearance.surface);
     root.style.setProperty("--font-ui", FONT_OPTIONS.find((font) => font[0] === appearance.font)?.[2] || FONT_OPTIONS[0][2]);
-    const lightCanvas = appearance.theme === "light";
-    root.style.setProperty("--ink", lightCanvas ? "#20231c" : "#f4f2ed");
-    root.style.setProperty("--muted", lightCanvas ? "#53584e" : "#9b9d92");
-    root.style.setProperty("--line", lightCanvas ? "rgba(22,26,18,.14)" : "rgba(239,243,230,.1)");
-    const raised = lightCanvas ? "#efeee9" : "#232720";
-    root.style.setProperty("--raised", raised);
-    const accentRgb = (appearance.accent.match(/[a-f0-9]{2}/gi) || ["c7", "f3", "6b"]).map((part) => parseInt(part, 16));
-    const accentLightness = accentRgb[0] * 0.299 + accentRgb[1] * 0.587 + accentRgb[2] * 0.114;
-    root.style.setProperty("--accent-ink", accentLightness > 155 ? "#161b0c" : "#ffffff");
-    root.style.colorScheme = appearance.theme;
+    root.style.setProperty("--ink", tokens.ink);
+    root.style.setProperty("--muted", tokens.muted);
+    root.style.setProperty("--line", tokens.line);
+    root.style.setProperty("--line-strong", tokens.lineStrong);
+    root.style.setProperty("--raised", tokens.raised);
+    root.style.setProperty("--rating", tokens.rating);
+    root.style.setProperty("--accent-ink", tokens.accentInk);
+    root.style.colorScheme = tokens.isLightSurface ? "light" : "dark";
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) themeColorMeta.setAttribute("content", appearance.background);
   }, [appearance]);
 
-  const setWatchlistMovie = (movie, listId, present) => setWatchlists((current) => setListMovie(current, listId || current.lastListId, movie, present));
-  const chooseWatchlist = (id) => setWatchlists((current) => current.lists.some((list) => list.id === id) ? { ...current, lastListId: id } : current);
-  const createWatchlist = (rawName, movie) => {
+  const setWatchlistMovie = useCallback((movie, listId, present) => {
+    setWatchlists((current) => setListMovie(current, listId || current.lastListId, movie, present));
+  }, []);
+  const chooseWatchlist = useCallback((id) => {
+    setWatchlists((current) => (current.lists.some((list) => list.id === id) ? { ...current, lastListId: id } : current));
+  }, []);
+  const createWatchlist = useCallback((rawName, movie) => {
     const name = rawName.trim();
-    if (!name || name.length > 60 || watchlists.lists.length >= 50 || watchlists.lists.some((list) => list.name.toLowerCase() === name.toLowerCase())) return false;
+    const current = watchlistsRef.current;
+    if (!name || name.length > 60 || current.lists.length >= 50 || current.lists.some((list) => list.name.toLowerCase() === name.toLowerCase())) {
+      return false;
+    }
     const id = globalThis.crypto?.randomUUID?.() || `list-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    setWatchlists((current) => ({ lists: [...current.lists, { id, name, movies: movie ? [movie] : [] }], lastListId: id }));
+    const next = { lists: [...current.lists, { id, name, movies: movie ? [movie] : [] }], lastListId: id };
+    watchlistsRef.current = next;
+    setWatchlists(next);
     return true;
-  };
-  const toggleWatched = (movie) => {
+  }, []);
+  const toggleWatched = useCallback((movie) => {
     const id = String(movie.id);
     setWatched((current) =>
       current.some((item) => String(item.id) === id)
         ? current.filter((item) => String(item.id) !== id)
         : [{ ...movie, watchedAt: Date.now() }, ...current],
     );
-  };
+  }, []);
   const clearHistory = useCallback(() => setWatched([]), []);
-  const saveRating = (movie, rating) => {
+  const saveRating = useCallback((movie, rating) => {
     if (!signedIn || !activityReady) return;
     setRatings((current) => {
       const next = { ...current };
@@ -352,14 +361,16 @@ export function AppProvider({ children }) {
       else delete next[String(movie.id)];
       return next;
     });
-  };
-  const updateAppearance = (patch) => {
-    if (typeof patch.accent === "string" && /^#[\da-f]{6}$/i.test(patch.accent)) {
+  }, [signedIn, activityReady]);
+  const updateAppearance = useCallback((patch) => {
+    if (typeof patch.accent === "string" && isValidHexColor(patch.accent)) {
       setAccentHistory((current) => [patch.accent.toLowerCase(), ...current.filter((color) => color.toLowerCase() !== patch.accent.toLowerCase())].slice(0, 5));
     }
     setAppearance((current) => normalizeAppearance({ ...current, ...patch }));
-  };
-  const updatePreferences = (patch) => setPreferences((current) => normalizePreferences({ ...current, ...patch }));
+  }, []);
+  const updatePreferences = useCallback((patch) => {
+    setPreferences((current) => normalizePreferences({ ...current, ...patch }));
+  }, []);
   const retryActivitySync = useCallback(() => {
     setActivityError("");
     setActivityReady(false);
@@ -456,7 +467,7 @@ export function AppProvider({ children }) {
       saveProfile,
       signOut,
     }),
-    [watchlist, watchlists, watched, ratings, profile, signedIn, authUser, authReady, activityReady, activityError, appearance, accentHistory, preferences, acceptAuthSession, saveProfile, signOut, clearHistory, retryActivitySync],
+    [watchlist, watchlists, watched, ratings, profile, signedIn, authUser, authReady, activityReady, activityError, appearance, accentHistory, preferences, setWatchlistMovie, chooseWatchlist, createWatchlist, toggleWatched, clearHistory, saveRating, updateAppearance, updatePreferences, acceptAuthSession, saveProfile, signOut, retryActivitySync],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -1,10 +1,14 @@
+import { useMemo } from "react";
 import { Link } from "react-router";
 import { ArrowDown, ArrowRight, Play, Star } from "lucide-react";
 import { imageUrl } from "../api/tmdb";
 import useApi from "../hooks/useApi";
 import usePageMeta from "../hooks/usePageMeta";
+import { buildWebsiteJsonLd } from "../utils/seo";
 import MovieSection from "../components/MovieSection";
 import { ErrorState } from "../components/MovieGrid";
+
+const SITE_URL = import.meta.env.VITE_SITE_URL || "";
 
 export default function HomePage() {
   const trending = useApi("/movies/trending/");
@@ -15,11 +19,13 @@ export default function HomePage() {
   const feature = trending.data?.results?.[0];
   const backdrop = imageUrl(feature?.backdrop_path, "w1280");
 
+  const websiteJsonLd = useMemo(() => buildWebsiteJsonLd(SITE_URL), []);
   usePageMeta({
     title: "Movzen | Find your next favorite",
     description: "Discover trending movies, top-rated classics, now-playing releases, and upcoming films tailored to your mood on Movzen.",
     canonicalPath: "/",
     type: "website",
+    jsonLd: websiteJsonLd,
   });
 
   return (

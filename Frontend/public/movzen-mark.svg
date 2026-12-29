@@ -1,7 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="18" fill="#c7f36b" />
-  <g transform="scale(2)" fill="#161b0c">
-    <path d="M6.5 24V8h4.2l5.3 6.6L21.3 8h4.2v16h-4v-9.5L16 21l-5.5-6.5V24h-4Z" />
-    <path d="M8 4.5h3m3 0h3m3 0h3" fill="none" stroke="#161b0c" stroke-width="1.8" stroke-linecap="round" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="mz-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1a1d24" />
+      <stop offset="1" stop-color="#0b0c10" />
+    </linearGradient>
+    <radialGradient id="mz-spot" cx="32" cy="20" r="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8fb4ff" stop-opacity="0.14" />
+      <stop offset="1" stop-color="#8fb4ff" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="mz-rim" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9fc0ff" stop-opacity="0.5" />
+      <stop offset="0.5" stop-color="#f4f4f6" stop-opacity="0.18" />
+      <stop offset="1" stop-color="#f4f4f6" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="mz-ink" x1="12" y1="18" x2="52" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c2d7ff" />
+      <stop offset="1" stop-color="#73a0f7" />
+    </linearGradient>
+    <path id="mz-ticket" d="M15.75 0.75H48.25A15 15 0 0 1 63.25 15.75V25.24A6.8 6.8 0 0 0 63.25 38.76V48.25A15 15 0 0 1 48.25 63.25H15.75A15 15 0 0 1 0.75 48.25V38.76A6.8 6.8 0 0 0 0.75 25.24V15.75A15 15 0 0 1 15.75 0.75Z" />
+  </defs>
+  <use href="#mz-ticket" fill="url(#mz-bg)" />
+  <use href="#mz-ticket" fill="url(#mz-spot)" />
+  <path d="M16.92 4.65H47.08A12.27 12.27 0 0 1 59.35 16.92V22.36A10.7 10.7 0 0 0 59.35 41.64V47.08A12.27 12.27 0 0 1 47.08 59.35H16.92A12.27 12.27 0 0 1 4.65 47.08V41.64A10.7 10.7 0 0 0 4.65 22.36V16.92A12.27 12.27 0 0 1 16.92 4.65Z" stroke="#8fb4ff" stroke-opacity="0.24" stroke-width="0.96" />
+  <g stroke="url(#mz-ink)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16.4 41.2L17.8 22.8" stroke-width="7.3" />
+    <path d="M47.6 41.2L46.2 22.8" stroke-width="7.3" />
+    <path d="M18.0 22.8L32.0 36.2L46.0 22.8" stroke-width="6.4" />
   </g>
+  <use href="#mz-ticket" stroke="url(#mz-rim)" stroke-width="1.44" />
 </svg>
