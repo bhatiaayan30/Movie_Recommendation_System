@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import {
+  GOOGLE_PLACEHOLDER_CLIENT_ID,
+  GOOGLE_SCRIPT_URL,
+  computeGoogleButtonWidth,
+  createGoogleIdInitializer,
+  getGoogleClientState,
+  loadGoogleIdentityScript,
+  normalizeGoogleClientId,
+} from "../src/utils/googleAuth.js";
+
+const VALID_CLIENT_ID = "1234567890-abcdef123456.apps.googleusercontent.com";
+
+function createFakeDom({ existingScript = null, scriptBehavior = "load" } = {}) {
+  let currentScript = existingScript;
+  const listeners = new Map();
+  let removed = false;
+  const windowRef = {
+    google: undefined,
+    setTimeout(fn, _ms) {
+      this._timeoutFn = fn;
+      return 1;
+    },
+    clearTimeout() {
+      this._timeoutCleared = true;
+    },
+    triggerTimeout() {
+      this._timeoutFn?.();
+    },
+  };
+
+  const makeScript = () => {
+    const el = {
+      src: "",
+      async: false,
+      defer: false,
+      dataset: {},
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatch(type) {
+        for (const fn of [...(listeners.get(type) || [])]) fn();
+      },
+      remove() {
+        removed = true;
+        if (currentScript === el) currentScript = null;
+      },
+    };
+    return el;
+  };
+
+  const documentRef = {
+    querySelector(selector) {
+      return selector === 'script[data-movzen-google="true"]' ? currentScript : null;
+    },
+    createElement(tag) {
+      assert.equal(tag, "script");
+      return makeScript();
+    },
+    head: {
+      appendChild(el) {
+        currentScript = el;
+        if (scriptBehavior === "load") {
+          queueMicrotask(() => {
+            windowRef.google = { accounts: { id: { initialize() {}, renderButton() {} } } };
+            el.dispatch("load");
+          });
+        } else if (scriptBehavior === "load-without-api") {
+          queueMicrotask(() => el.dispatch("load"));
+        } else if (scriptBehavior === "error") {
+          queueMicrotask(() => el.dispatch("error"));
+        }
+      },
+    },
+  };
+
+  return {
+    windowRef,
+    documentRef,
+    wasRemoved: () => removed,
+    getScript: () => currentScript,
+  };
+}
+
+test("normalizeGoogleClientId and getGoogleClientState validate client IDs strictly", () => {
+  assert.equal(normalizeGoogleClientId(VALID_CLIENT_ID), VALID_CLIENT_ID);
+  assert.equal(normalizeGoogleClientId(`  "${VALID_CLIENT_ID}"  `), VALID_CLIENT_ID);
+  assert.equal(normalizeGoogleClientId(`'${VALID_CLIENT_ID}'`), VALID_CLIENT_ID);
+  assert.equal(getGoogleClientState(VALID_CLIENT_ID), "ready");
+
+  assert.equal(normalizeGoogleClientId(""), "");
+  assert.equal(normalizeGoogleClientId(null), "");
+  assert.equal(getGoogleClientState(""), "missing");
+  assert.equal(getGoogleClientState("   "), "missing");
+
+  assert.equal(normalizeGoogleClientId(GOOGLE_PLACEHOLDER_CLIENT_ID), "");
+  assert.equal(getGoogleClientState(GOOGLE_PLACEHOLDER_CLIENT_ID), "placeholder");
+
+  assert.equal(normalizeGoogleClientId("GOCSPX-do-not-put-secret-here"), "");
+  assert.equal(getGoogleClientState("GOCSPX-do-not-put-secret-here"), "invalid");
+  assert.equal(getGoogleClientState("bad client id.apps.googleusercontent.com"), "invalid");
+});
+
+test("computeGoogleButtonWidth clamps to GIS integer bounds [200, 400]", () => {
+  assert.equal(computeGoogleButtonWidth(0), 400);
+  assert.equal(computeGoogleButtonWidth(undefined), 400);
+  assert.equal(computeGoogleButtonWidth(Number.NaN), 400);
+  assert.equal(computeGoogleButtonWidth(-10), 400);
+  assert.equal(computeGoogleButtonWidth(120), 200);
+  assert.equal(computeGoogleButtonWidth(319.9), 319);
+  assert.equal(computeGoogleButtonWidth(520), 400);
+});
+
+test("createGoogleIdInitializer initializes once per client ID and dispatches to latest callback", () => {
+  const initializer = createGoogleIdInitializer();
+  const initCalls = [];
+  let registeredCallback = null;
+  const googleIdApi = {
+    initialize(config) {
+      initCalls.push(config.client_id);
+      registeredCallback = config.callback;
+    },
+  };
+
+  const received = [];
+  const cb1 = (res) => received.push(["cb1", res.credential]);
+  const cb2 = (res) => received.push(["cb2", res.credential]);
+
+  assert.equal(initializer.initialize(googleIdApi, VALID_CLIENT_ID, cb1), true);
+  assert.equal(initializer.initialize(googleIdApi, VALID_CLIENT_ID, cb2), false);
+  assert.deepEqual(initCalls, [VALID_CLIENT_ID]);
+
+  registeredCallback({ credential: "tok-1" });
+  assert.deepEqual(received, [["cb2", "tok-1"]]);
+
+  // Clearing old callback must not erase the active callback.
+  initializer.clearCallback(cb1);
+  registeredCallback({ credential: "tok-2" });
+  assert.deepEqual(received, [["cb2", "tok-1"], ["cb2", "tok-2"]]);
+
+  // Clearing active callback stops stale invocations.
+  initializer.clearCallback(cb2);
+  registeredCallback({ credential: "tok-3" });
+  assert.equal(received.length, 2);
+
+  // Changing client ID triggers re-initialization.
+  assert.equal(initializer.initialize(googleIdApi, "999-other.apps.googleusercontent.com", cb1), true);
+  assert.equal(initCalls.length, 2);
+});
+
+test("loadGoogleIdentityScript resolves when GIS loads and reuses existing window API", async () => {
+  const { windowRef, documentRef, getScript } = createFakeDom({ scriptBehavior: "load" });
+  const api = await loadGoogleIdentityScript({ windowRef, documentRef });
+  assert.equal(api, windowRef.google.accounts.id);
+  assert.equal(getScript().src, GOOGLE_SCRIPT_URL);
+  assert.equal(getScript().dataset.movzenGoogle, "true");
+
+  // Re-calling resolves immediately without appending another script.
+  const apiAgain = await loadGoogleIdentityScript({ windowRef, documentRef });
+  assert.equal(apiAgain, api);
+});
+
+test("loadGoogleIdentityScript rejects and removes failed, empty, or timed-out scripts", async () => {
+  const errorDom = createFakeDom({ scriptBehavior: "error" });
+  await assert.rejects(() => loadGoogleIdentityScript({ windowRef: errorDom.windowRef, documentRef: errorDom.documentRef }));
+  assert.equal(errorDom.wasRemoved(), true);
+
+  const emptyDom = createFakeDom({ scriptBehavior: "load-without-api" });
+  await assert.rejects(() => loadGoogleIdentityScript({ windowRef: emptyDom.windowRef, documentRef: emptyDom.documentRef }));
+  assert.equal(emptyDom.wasRemoved(), true);
+
+  const timeoutDom = createFakeDom({ scriptBehavior: "hang" });
+  const promise = loadGoogleIdentityScript({ windowRef: timeoutDom.windowRef, documentRef: timeoutDom.documentRef, timeoutMs: 50 });
+  timeoutDom.windowRef.triggerTimeout();
+  await assert.rejects(() => promise, /timed out/i);
+  assert.equal(timeoutDom.wasRemoved(), true);
+});
+
+test("signInWithGoogle retries once on non-JSON 403 CSRF failure and does not retry JSON 401/409/403", async () => {
+  const prevFetch = globalThis.fetch;
+  const prevDocument = globalThis.document;
+  try {
+    globalThis.document = { cookie: "" };
+    const authModule = await import("../src/api/auth.js");
+
+    // Case 1: HTML 403 triggers a single CSRF refresh and retry -> 200 OK
+    const calls = [];
+    globalThis.fetch = async (url, options = {}) => {
+      calls.push({ url, method: options.method || "GET", csrf: options.headers?.["X-CSRFToken"] || "" });
+      if (url.endsWith("/auth/session/")) {
+        const token = calls.filter((c) => c.url.endsWith("/auth/session/")).length === 1 ? "stale-csrf" : "fresh-csrf";
+        return new Response(JSON.stringify({ authenticated: false, user: null, role: "guest" }), {
+          status: 200,
+          headers: { "content-type": "application/json", "X-CSRFToken": token },
+        });
+      }
+      if (options.headers?.["X-CSRFToken"] === "stale-csrf") {
+        return new Response("<html>CSRF verification failed</html>", {
+          status: 403,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return new Response(JSON.stringify({ authenticated: true, user: { id: "u1", email: "a@example.com" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const result = await authModule.signInWithGoogle("id-token-123");
+    assert.equal(result.authenticated, true);
+    assert.equal(calls.filter((c) => c.url.endsWith("/auth/google/")).length, 2);
+    assert.equal(calls.at(-1).csrf, "fresh-csrf");
+
+    // Case 2: JSON 409 conflict does NOT retry
+    let googlePosts = 0;
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/auth/google/")) {
+        googlePosts += 1;
+        return new Response(JSON.stringify({ detail: "Conflict" }), {
+          status: 409,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    await assert.rejects(() => authModule.signInWithGoogle("id-token-123"), /Conflict/);
+    assert.equal(googlePosts, 1);
+
+    // Case 3: JSON 403 (inactive account) does NOT retry
+    let inactivePosts = 0;
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/auth/google/")) {
+        inactivePosts += 1;
+        return new Response(JSON.stringify({ detail: "This account is inactive." }), {
+          status: 403,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    await assert.rejects(() => authModule.signInWithGoogle("id-token-123"), /inactive/i);
+    assert.equal(inactivePosts, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+    globalThis.document = prevDocument;
+  }
+});
+
+test("vercel.json configures CSP and COOP headers compatible with Google Sign-In", () => {
+  const vercelConfig = JSON.parse(fs.readFileSync(path.resolve("vercel.json"), "utf8"));
+  const headers = vercelConfig.headers[0].headers;
+  const byKey = Object.fromEntries(headers.map((entry) => [entry.key, entry.value]));
+  assert.equal(byKey["Cross-Origin-Opener-Policy"], "same-origin-allow-popups");
+  assert.match(byKey["Content-Security-Policy"], /script-src[^;]*https:\/\/accounts\.google\.com/);
+  assert.match(byKey["Content-Security-Policy"], /style-src[^;]*https:\/\/accounts\.google\.com/);
+  assert.match(byKey["Content-Security-Policy"], /frame-src[^;]*https:\/\/accounts\.google\.com/);
+});

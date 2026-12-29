@@ -1,4 +1,4 @@
-const API_ROOT = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+const API_ROOT = (import.meta.env?.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 let activitySyncQueue = Promise.resolve();
 let activityAccountId = null;
 let cachedCsrfToken = "";
@@ -19,16 +19,24 @@ function captureCsrfToken(response) {
 }
 
 function getCsrfToken() {
-  return readCookie("csrftoken") || cachedCsrfToken;
+  return cachedCsrfToken || readCookie("csrftoken");
 }
 
-async function request(path, { method = "GET", body } = {}) {
+async function fetchSessionCsrf() {
+  const sessionResponse = await fetch(API_ROOT + "/auth/session/", {
+    credentials: "include",
+    headers: { Accept: "application/json" },
+  });
+  captureCsrfToken(sessionResponse);
+  if (!sessionResponse.ok) {
+    const payload = await sessionResponse.json().catch(() => ({}));
+    throw new Error(payload.detail || "Account service is unavailable. Please try again.");
+  }
+}
+
+async function request(path, { method = "GET", body, allowCsrfRetry = false } = {}) {
   if (method !== "GET" && !getCsrfToken()) {
-    const sessionResponse = await fetch(API_ROOT + "/auth/session/", {
-      credentials: "include",
-      headers: { Accept: "application/json" },
-    });
-    captureCsrfToken(sessionResponse);
+    await fetchSessionCsrf();
   }
   const csrfToken = method !== "GET" ? getCsrfToken() : "";
   const response = await fetch(API_ROOT + path, {
@@ -42,7 +50,15 @@ async function request(path, { method = "GET", body } = {}) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   captureCsrfToken(response);
+  const contentType = response.headers?.get?.("content-type") || "";
   const payload = await response.json().catch(() => ({}));
+  if (response.status === 403 && allowCsrfRetry && !payload.detail && !contentType.includes("application/json")) {
+    cachedCsrfToken = "";
+    await fetchSessionCsrf();
+    if (getCsrfToken()) {
+      return request(path, { method, body, allowCsrfRetry: false });
+    }
+  }
   if (!response.ok) throw new Error(payload.detail || "Account service is unavailable. Please try again.");
   return payload;
 }
@@ -50,7 +66,7 @@ async function request(path, { method = "GET", body } = {}) {
 export const getAuthSession = () => request("/auth/session/");
 export const signUpWithEmail = (name, email, password) => request("/auth/signup/", { method: "POST", body: { name, email, password } });
 export const signInWithEmail = (email, password) => request("/auth/login/", { method: "POST", body: { email, password } });
-export const signInWithGoogle = (credential) => request("/auth/google/", { method: "POST", body: { credential } });
+export const signInWithGoogle = (credential) => request("/auth/google/", { method: "POST", body: { credential }, allowCsrfRetry: true });
 export const updateAccountProfile = (profile) => request("/auth/profile/", { method: "PUT", body: profile });
 export const signOutFromAccount = async () => {
   try {

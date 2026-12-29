@@ -1,11 +1,12 @@
 import json
+import logging
 import re
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError
 from django.http import JsonResponse
@@ -19,7 +20,10 @@ from .authorization import account_authorization, get_account_profile
 from .models import AccountProfile, AccountRole, AccountTier, WebsiteAdmin
 from .rate_limit import client_ip, rate_limit
 
+logger = logging.getLogger(__name__)
 PHONE_PATTERN = re.compile(r"[+0-9() .-]{7,20}")
+GOOGLE_PLACEHOLDER_CLIENT_ID = "your-google-web-client-id.apps.googleusercontent.com"
+MAX_GOOGLE_CREDENTIAL_LENGTH = 8192
 
 
 def _user_data(user):
@@ -182,10 +186,16 @@ def email_login(request):
 @rate_limit("auth-google", limit=20, window_seconds=60, key_fn=lambda r: f"ip:{client_ip(r)}")
 def google_login(request):
     data = _read_json(request)
-    credential = data.get("credential") if data else None
-    if not isinstance(credential, str) or not credential:
-        return JsonResponse({"detail": "Google did not return a sign-in credential."}, status=400)
-    if not settings.GOOGLE_CLIENT_ID:
+    if data is None:
+        return JsonResponse({"detail": "Send a valid JSON request."}, status=400)
+    raw_credential = data.get("credential")
+    credential = raw_credential.strip() if isinstance(raw_credential, str) else ""
+    if not credential or len(credential) > MAX_GOOGLE_CREDENTIAL_LENGTH:
+        return JsonResponse({"detail": "Google did not return a valid sign-in credential."}, status=400)
+    client_id = (settings.GOOGLE_CLIENT_ID or "").strip()
+    if len(client_id) >= 2 and client_id[0] == client_id[-1] and client_id[0] in ("'", '"'):
+        client_id = client_id[1:-1].strip()
+    if not client_id or client_id.lower() == GOOGLE_PLACEHOLDER_CLIENT_ID:
         return JsonResponse({"detail": "Google sign-in is not configured on the server yet."}, status=503)
     try:
         from google.auth.transport.requests import Request as GoogleRequest
@@ -193,27 +203,55 @@ def google_login(request):
     except ImportError:
         return JsonResponse({"detail": "Install the Google authentication package to enable Google sign-in."}, status=503)
     try:
-        claims = id_token.verify_oauth2_token(credential, GoogleRequest(), settings.GOOGLE_CLIENT_ID)
-    except ValueError:
+        claims = id_token.verify_oauth2_token(
+            credential,
+            GoogleRequest(),
+            client_id,
+            clock_skew_in_seconds=10,
+        )
+    except ValueError as error:
+        logger.warning("Google ID token verification rejected (%s).", type(error).__name__)
         return JsonResponse({"detail": "Google could not verify this sign-in. Please try again."}, status=401)
-    except Exception:
+    except Exception as error:
+        logger.warning("Google ID token verification service error (%s).", type(error).__name__)
         return JsonResponse({"detail": "Google sign-in could not reach the verification service."}, status=503)
-    email = claims.get("email")
-    if not claims.get("email_verified") or not isinstance(email, str) or not email.strip():
+    if not isinstance(claims, dict):
+        return JsonResponse({"detail": "Google could not verify this sign-in. Please try again."}, status=401)
+    raw_email = claims.get("email")
+    if claims.get("email_verified") is not True or not isinstance(raw_email, str) or not raw_email.strip():
         return JsonResponse({"detail": "Use a verified Google email address to continue."}, status=401)
-    email = email.strip().lower()
+    email = raw_email.strip().lower()
+    try:
+        validate_email(email)
+    except ValidationError:
+        return JsonResponse({"detail": "Use a verified Google email address to continue."}, status=401)
     raw_sub = claims.get("sub")
-    google_sub = raw_sub.strip() if isinstance(raw_sub, str) else ""
+    if raw_sub is None:
+        google_sub = ""
+    elif isinstance(raw_sub, str):
+        google_sub = raw_sub.strip()
+        if len(google_sub) > 255:
+            return JsonResponse({"detail": "Google returned an invalid account identifier."}, status=401)
+    else:
+        return JsonResponse({"detail": "Google returned an invalid account identifier."}, status=401)
 
     user = None
     if google_sub:
         matched_profile = AccountProfile.objects.filter(google_sub=google_sub).select_related("user").first()
         if matched_profile is not None:
-            user = matched_profile.user
+            try:
+                user = matched_profile.user
+            except ObjectDoesNotExist:
+                user = None
 
-    if user is None:
+    if user is not None:
+        if not user.is_active:
+            return JsonResponse({"detail": "This account is inactive. Contact support for help."}, status=403)
+    else:
         existing_user = User.objects.filter(email__iexact=email).first()
         if existing_user is not None:
+            if not existing_user.is_active:
+                return JsonResponse({"detail": "This account is inactive. Contact support for help."}, status=403)
             existing_profile = get_account_profile(existing_user)
             if google_sub and existing_profile and existing_profile.google_sub and existing_profile.google_sub != google_sub:
                 return JsonResponse({"detail": "This email is already linked to a different Google account."}, status=409)
@@ -227,7 +265,10 @@ def google_login(request):
             profile_updates = {"email_verified": True}
             if google_sub and not (existing_profile and existing_profile.google_sub):
                 profile_updates["google_sub"] = google_sub
-            AccountProfile.objects.update_or_create(user=user, defaults=profile_updates)
+            try:
+                AccountProfile.objects.update_or_create(user=user, defaults=profile_updates)
+            except IntegrityError:
+                return JsonResponse({"detail": "This Google account could not be linked. Contact support."}, status=409)
         else:
             raw_name = claims.get("name")
             name = raw_name.strip()[:150] if isinstance(raw_name, str) else ""
@@ -244,7 +285,7 @@ def google_login(request):
                 return JsonResponse({"detail": "This Google account could not be linked. Contact support."}, status=409)
 
     # Link a pre-authorized `admins` record only after Google confirms email ownership
-    # and the user account is verified/uncompromised.
+    # and the user account is active, verified, and uncompromised.
     pending_admin = WebsiteAdmin.objects.filter(email__iexact=email, is_active=True, user__isnull=True).first()
     if pending_admin is not None and not WebsiteAdmin.objects.filter(user=user).exists():
         pending_admin.user = user

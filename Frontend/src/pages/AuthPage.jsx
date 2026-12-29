@@ -5,8 +5,17 @@ import { signInWithEmail, signInWithGoogle, signUpWithEmail } from "../api/auth"
 import MovzenLogo from "../components/MovzenLogo";
 import { useApp } from "../context/AppContext";
 import usePageMeta from "../hooks/usePageMeta";
+import {
+  computeGoogleButtonWidth,
+  getGoogleClientState,
+  googleIdInitializer,
+  loadGoogleIdentityScript,
+  normalizeGoogleClientId,
+} from "../utils/googleAuth";
 
-const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
+const RAW_GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+const GOOGLE_CLIENT_STATE = getGoogleClientState(RAW_GOOGLE_CLIENT_ID);
+const GOOGLE_CLIENT_ID = normalizeGoogleClientId(RAW_GOOGLE_CLIENT_ID);
 const SPECIAL_CHARACTER_PATTERN = /[^\p{L}\p{N}\s]/u;
 
 function PasswordField({ id, label, value, onChange, visible, onToggle, autoComplete, placeholder, showVisibility = true }) {
@@ -28,12 +37,15 @@ export default function AuthPage({ mode = "signin" }) {
   const location = useLocation();
   const navigate = useNavigate();
   const googleMountRef = useRef(null);
+  const mountedRef = useRef(true);
+  const busyRef = useRef(false);
   const [showPassword, setShowPassword] = useState(false);
   const [passwordValue, setPasswordValue] = useState("");
   const [confirmPasswordValue, setConfirmPasswordValue] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [googleState, setGoogleState] = useState(GOOGLE_CLIENT_ID ? "loading" : "missing-client");
+  const [googleState, setGoogleState] = useState(GOOGLE_CLIENT_ID ? "loading" : GOOGLE_CLIENT_STATE);
+  const [googleRetry, setGoogleRetry] = useState(0);
   const passwordRules = [
     { label: "At least 8 characters", passed: Array.from(passwordValue).length >= 8 },
     { label: "One uppercase letter", passed: /\p{Lu}/u.test(passwordValue) },
@@ -56,73 +68,68 @@ export default function AuthPage({ mode = "signin" }) {
   }, [mode]);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+
+  useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return undefined;
     let active = true;
-    let script = document.querySelector('script[data-movzen-google="true"]');
-    const onGoogleError = () => {
-      if (script) {
-        script.remove();
-        script = null;
+    const handleGoogleCredential = async (response) => {
+      const credential = typeof response?.credential === "string" ? response.credential.trim() : "";
+      if (!credential) {
+        if (mountedRef.current) setMessage("Google did not return a sign-in credential. Please try again.");
+        return;
       }
-      if (active) setGoogleState("load-error");
+      if (busyRef.current) return;
+      busyRef.current = true;
+      if (mountedRef.current) {
+        setBusy(true);
+        setMessage("");
+      }
+      try {
+        const result = await signInWithGoogle(credential);
+        if (!mountedRef.current) return;
+        acceptAuthSession(result.user);
+        navigate(getReturnPath(location.search), { replace: true });
+      } catch (error) {
+        if (mountedRef.current) setMessage(error.message || "Google sign-in failed. Please try again.");
+      } finally {
+        busyRef.current = false;
+        if (mountedRef.current) setBusy(false);
+      }
     };
-    const onGoogleReady = () => {
-      if (!active || !googleMountRef.current || !window.google?.accounts?.id) return;
-      window.google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: async ({ credential }) => {
-          if (!credential) {
-            setMessage("Google did not return a sign-in credential. Please try again.");
-            return;
-          }
-          setBusy(true);
-          setMessage("");
-          try {
-            const result = await signInWithGoogle(credential);
-            acceptAuthSession(result.user);
-            navigate(getReturnPath(location.search), { replace: true });
-          } catch (error) {
-            setMessage(error.message);
-          } finally {
-            setBusy(false);
-          }
-        },
+
+    setGoogleState("loading");
+    loadGoogleIdentityScript()
+      .then((googleIdApi) => {
+        if (!active || !googleMountRef.current) return;
+        googleIdInitializer.initialize(googleIdApi, GOOGLE_CLIENT_ID, handleGoogleCredential);
+        googleMountRef.current.replaceChildren();
+        googleIdApi.renderButton(googleMountRef.current, {
+          type: "standard",
+          theme: "filled_black",
+          size: "large",
+          shape: "rectangular",
+          text: isSignup ? "signup_with" : "signin_with",
+          width: computeGoogleButtonWidth(googleMountRef.current.clientWidth),
+          logo_alignment: "left",
+        });
+        setGoogleState("ready");
+      })
+      .catch(() => {
+        if (active) setGoogleState("load-error");
       });
-      googleMountRef.current.replaceChildren();
-      window.google.accounts.id.renderButton(googleMountRef.current, {
-        type: "standard",
-        theme: "filled_black",
-        size: "large",
-        shape: "rectangular",
-        text: isSignup ? "signup_with" : "signin_with",
-        width: Math.min(400, googleMountRef.current.clientWidth || 400),
-        logo_alignment: "left",
-      });
-      setGoogleState("ready");
-    };
-    if (window.google?.accounts?.id) {
-      onGoogleReady();
-      return () => { active = false; };
-    }
-    if (!script) {
-      script = document.createElement("script");
-      script.src = "https://accounts.google.com/gsi/client";
-      script.async = true;
-      script.defer = true;
-      script.dataset.movzenGoogle = "true";
-      script.addEventListener("load", onGoogleReady);
-      script.addEventListener("error", onGoogleError, { once: true });
-      document.head.appendChild(script);
-    } else {
-      script.addEventListener("load", onGoogleReady);
-      script.addEventListener("error", onGoogleError, { once: true });
-    }
+
     return () => {
       active = false;
-      script?.removeEventListener("load", onGoogleReady);
-      script?.removeEventListener("error", onGoogleError);
+      googleIdInitializer.clearCallback(handleGoogleCredential);
     };
-  }, [acceptAuthSession, isSignup, location.search, navigate]);
+  }, [acceptAuthSession, googleRetry, isSignup, location.search, navigate]);
 
   const submitEmail = async (event) => {
     event.preventDefault();
@@ -167,7 +174,8 @@ export default function AuthPage({ mode = "signin" }) {
         <p className="auth-intro">{isSignup ? "Your watchlist and favorite stories, all in one place." : "Sign in to get back to your personal movie space."}</p>
 
         {GOOGLE_CLIENT_ID ? <div className={busy ? "google-button-mount is-busy" : "google-button-mount"} ref={googleMountRef} aria-label="Continue with Google" /> : <button className="google-preview-button" type="button" disabled aria-label="Continue with Google"><GoogleMark /><span>Continue with Google</span></button>}
-        {GOOGLE_CLIENT_ID && googleState === "load-error" && <p className="auth-message" role="status">Google’s sign-in service did not load. Check your connection and try again.</p>}
+        {!GOOGLE_CLIENT_ID && (GOOGLE_CLIENT_STATE === "placeholder" || GOOGLE_CLIENT_STATE === "invalid") && <p className="auth-message" role="status">Google sign-in is not configured with a valid Web OAuth Client ID yet.</p>}
+        {GOOGLE_CLIENT_ID && googleState === "load-error" && <p className="auth-message" role="status">Google’s sign-in service did not load. Check your connection or browser shields/ad blocker, then <button className="auth-text-button" type="button" onClick={() => setGoogleRetry((count) => count + 1)}>try again</button>.</p>}
         {GOOGLE_CLIENT_ID && googleState === "loading" && <p className="google-loading" role="status">Loading Google sign-in…</p>}
         <div className="auth-divider"><span>or continue with email</span></div>
 
