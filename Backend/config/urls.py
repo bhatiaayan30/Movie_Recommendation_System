@@ -1,3 +1,14 @@
+from django.http import JsonResponse
 from django.urls import include, path
+from django.views.decorators.http import require_GET
 
-urlpatterns = [path("api/", include("movies.urls"))]
+
+@require_GET
+def root_status(_request):
+    return JsonResponse({"status": "ok", "service": "movzen-api"})
+
+
+urlpatterns = [
+    path("", root_status, name="root-status"),
+    path("api/", include("movies.urls")),
+]

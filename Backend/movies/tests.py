@@ -3,9 +3,17 @@ from unittest.mock import patch
 
 import pandas as pd
 from django.contrib.auth.models import User
-from django.test import Client, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 
 from .models import MovieActivity
+
+
+class RootStatusTests(SimpleTestCase):
+    def test_root_returns_json_health_status(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok", "service": "movzen-api"})
+        self.assertEqual(self.client.post("/").status_code, 405)
 
 
 class AccountAuthTests(TestCase):
