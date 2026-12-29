@@ -1,4 +1,4 @@
-# MoveZen (Movzen)
+# Movzen
 
 **Movzen** *(also referred to as **MoveZen**)* is a full-stack movie and TV discovery platform featuring TMDB catalog browsing, multi-watchlist collections, viewing history, decimal movie ratings, hybrid machine-learning recommendations, and role-based owner administration.
 
