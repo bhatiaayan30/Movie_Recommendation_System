@@ -46,6 +46,22 @@ function upsertCanonical(href) {
   element.setAttribute("href", href);
 }
 
+function upsertJsonLd(data) {
+  const existing = document.getElementById("movzen-json-ld");
+  if (!data || typeof data !== "object") {
+    existing?.remove();
+    return;
+  }
+  let script = existing;
+  if (!script) {
+    script = document.createElement("script");
+    script.id = "movzen-json-ld";
+    script.type = "application/ld+json";
+    document.head.appendChild(script);
+  }
+  script.textContent = JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 export default function usePageMeta({
   title = DEFAULT_TITLE,
   description = DEFAULT_DESCRIPTION,
@@ -53,6 +69,7 @@ export default function usePageMeta({
   type = "website",
   image = "",
   noIndex = false,
+  jsonLd = null,
 } = {}) {
   useEffect(() => {
     const resolvedTitle = title || DEFAULT_TITLE;
@@ -84,5 +101,9 @@ export default function usePageMeta({
     upsertMeta("name", "twitter:description", resolvedDescription);
     upsertMeta("name", "robots", noIndex ? "noindex, nofollow" : "index, follow");
     upsertCanonical(canonicalUrl);
-  }, [title, description, canonicalPath, type, image, noIndex]);
+    upsertJsonLd(noIndex ? null : jsonLd);
+    return () => {
+      document.getElementById("movzen-json-ld")?.remove();
+    };
+  }, [title, description, canonicalPath, type, image, noIndex, jsonLd]);
 }

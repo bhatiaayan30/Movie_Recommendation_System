@@ -60,6 +60,7 @@ export default function MoviesPage() {
   const [runtimeDraft, setRuntimeDraft] = useState(maximumRuntime);
   const [filmmakerQuery, setFilmmakerQuery] = useState("");
   const [settledFilmmakerQuery, setSettledFilmmakerQuery] = useState("");
+  const [activeFilmmakerIndex, setActiveFilmmakerIndex] = useState(-1);
 
   useEffect(() => { setRatingDraft(minimumRating); }, [minimumRating]);
   useEffect(() => { setRuntimeDraft(maximumRuntime); }, [maximumRuntime]);
@@ -86,7 +87,7 @@ export default function MoviesPage() {
   const filmmakerSearchCurrent = settledFilmmakerQuery === filmmakerQuery.trim();
   const filmmakerOptions = useMemo(() => (peopleSearch.data?.results || []).filter((person) => ["Directing", "Writing", "Production", "Editing", "Camera"].includes(person.known_for_department)).slice(0, 6), [peopleSearch.data]);
 
-  const sortBy = sort === "rating" ? "vote_average.desc" : sort === "newest" ? "primary_release_date.desc" : sort;
+  const sortBy = sort === "rating" ? "vote_average.desc" : sort;
   const query = new URLSearchParams({ sort_by: sortBy, page: String(page) });
   if (genre) query.set("with_genres", genre);
   if (year.length === 4) query.set("year", year);
@@ -118,6 +119,28 @@ export default function MoviesPage() {
     updateParams({ page: nextPage > 1 ? String(nextPage) : "" }, { resetPage: false });
   };
 
+  const filmmakerListOpen = filmmakerQuery.trim().length >= 2 && filmmakerSearchCurrent && filmmakerOptions.length > 0;
+  const selectFilmmaker = (person) => {
+    updateParams({ filmmaker_id: String(person.id), filmmaker_name: person.name });
+    setFilmmakerQuery("");
+    setActiveFilmmakerIndex(-1);
+  };
+  const handleFilmmakerKeys = (event) => {
+    if (event.key === "Escape") {
+      setFilmmakerQuery("");
+      setActiveFilmmakerIndex(-1);
+      return;
+    }
+    if (!filmmakerListOpen) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveFilmmakerIndex((index) => (event.key === "ArrowDown" ? (index + 1) % filmmakerOptions.length : index <= 0 ? filmmakerOptions.length - 1 : index - 1));
+    } else if (event.key === "Enter" && activeFilmmakerIndex >= 0 && filmmakerOptions[activeFilmmakerIndex]) {
+      event.preventDefault();
+      selectFilmmaker(filmmakerOptions[activeFilmmakerIndex]);
+    }
+  };
+
   return <main id="main-content" className="page-main">
     <section className="page-heading compact-heading"><p className="eyebrow"><Film size={14} /> THE MOVIE SHELF</p><h1>All the films.<br /><em>All the feelings.</em></h1><p>Explore the movie collection and shape the results around the kind of night you want.</p></section>
     <section className={activeSearch ? "content-section movie-catalog searching" : "content-section movie-catalog"}>
@@ -133,8 +156,8 @@ export default function MoviesPage() {
         <div className="filmmaker-filter">
           <label htmlFor="filmmaker-search">Filmmaker</label>
           {filmmaker && <span className="filmmaker-selected">{filmmaker.name}<button type="button" onClick={() => updateParams({ filmmaker_id: "", filmmaker_name: "" })} aria-label={"Remove filmmaker filter for " + filmmaker.name}>×</button></span>}
-          <input id="filmmaker-search" value={filmmakerQuery} onChange={(event) => setFilmmakerQuery(event.target.value.slice(0, 80))} placeholder="Search directors, writers…" autoComplete="off" role="combobox" aria-expanded={filmmakerQuery.trim().length >= 2 && filmmakerSearchCurrent && filmmakerOptions.length > 0} aria-controls="filmmaker-options" />
-          {filmmakerQuery.trim().length >= 2 && filmmakerSearchCurrent && filmmakerOptions.length > 0 && <div id="filmmaker-options" className="filmmaker-options" role="listbox" aria-label="Filmmaker results">{filmmakerOptions.map((person) => <button key={person.id} type="button" role="option" aria-selected="false" onClick={() => { updateParams({ filmmaker_id: String(person.id), filmmaker_name: person.name }); setFilmmakerQuery(""); }}><strong>{person.name}</strong><small>{person.known_for_department || "Filmmaker"}</small></button>)}</div>}
+          <input id="filmmaker-search" value={filmmakerQuery} onChange={(event) => { setFilmmakerQuery(event.target.value.slice(0, 80)); setActiveFilmmakerIndex(-1); }} onKeyDown={handleFilmmakerKeys} onBlur={() => setActiveFilmmakerIndex(-1)} placeholder="Search directors, writers…" autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={filmmakerListOpen} aria-controls={filmmakerListOpen ? "filmmaker-options" : undefined} aria-activedescendant={filmmakerListOpen && activeFilmmakerIndex >= 0 && filmmakerOptions[activeFilmmakerIndex] ? `filmmaker-option-${filmmakerOptions[activeFilmmakerIndex].id}` : undefined} />
+          {filmmakerListOpen && <div id="filmmaker-options" className="filmmaker-options" role="listbox" aria-label="Filmmaker results">{filmmakerOptions.map((person, index) => <button id={`filmmaker-option-${person.id}`} key={person.id} type="button" role="option" aria-selected={index === activeFilmmakerIndex} onMouseDown={(event) => event.preventDefault()} onClick={() => selectFilmmaker(person)}><strong>{person.name}</strong><small>{person.known_for_department || "Filmmaker"}</small></button>)}</div>}
           {filmmakerQuery.trim().length >= 2 && (!filmmakerSearchCurrent || peopleSearch.loading) && <small className="filmmaker-hint">Looking up filmmakers…</small>}
         </div>
         <button className="filter-reset" type="button" onClick={clearFilters}><RotateCcw size={14} /> Clear filters</button>

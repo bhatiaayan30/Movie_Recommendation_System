@@ -112,3 +112,104 @@ export function buildSeriesMeta(show, siteUrl = "", fallbackId = "") {
     canonicalUrl: buildCanonicalUrl(canonicalPath, siteUrl),
   };
 }
+
+export function buildWebsiteJsonLd(siteUrl = "") {
+  const base = normalizeSiteUrl(siteUrl);
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: SITE_NAME,
+    description: DEFAULT_DESCRIPTION,
+  };
+  if (base) {
+    schema.url = base + "/";
+    schema.potentialAction = {
+      "@type": "SearchAction",
+      target: `${base}/movies?query={search_term_string}`,
+      "query-input": "required name=search_term_string",
+    };
+  }
+  return schema;
+}
+
+export function buildMovieJsonLd(movie, siteUrl = "") {
+  const titleText = typeof movie?.title === "string" ? movie.title.trim() : "";
+  if (!titleText) return null;
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "Movie",
+    name: titleText,
+  };
+  const description = truncateDescription(movie?.overview, 300);
+  if (description) schema.description = description;
+  const image = buildTmdbImageUrl(movie?.backdrop_path, "w1280") || buildTmdbImageUrl(movie?.poster_path, "w500");
+  if (image) schema.image = image;
+  if (typeof movie?.release_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(movie.release_date)) {
+    schema.datePublished = movie.release_date;
+  }
+  if (Array.isArray(movie?.genres) && movie.genres.length) {
+    schema.genre = movie.genres.map((genre) => genre?.name).filter(Boolean).slice(0, 5);
+  }
+  const directors = (movie?.credits?.crew || []).filter((person) => person?.job === "Director" && person?.name);
+  if (directors.length) {
+    schema.director = directors.slice(0, 3).map((person) => ({ "@type": "Person", name: person.name }));
+  }
+  const cast = (movie?.credits?.cast || []).filter((person) => person?.name).slice(0, 6);
+  if (cast.length) {
+    schema.actor = cast.map((person) => ({ "@type": "Person", name: person.name }));
+  }
+  const voteAverage = Number(movie?.vote_average);
+  const voteCount = Number(movie?.vote_count);
+  if (Number.isFinite(voteAverage) && voteAverage > 0 && Number.isFinite(voteCount) && voteCount > 0) {
+    schema.aggregateRating = {
+      "@type": "AggregateRating",
+      ratingValue: Number(voteAverage.toFixed(1)),
+      bestRating: 10,
+      worstRating: 0,
+      ratingCount: Math.round(voteCount),
+    };
+  }
+  const canonicalUrl = buildCanonicalUrl(movie?.id ? `/movies/${encodeURIComponent(String(movie.id))}` : "", siteUrl);
+  if (canonicalUrl) schema.url = canonicalUrl;
+  return schema;
+}
+
+export function buildSeriesJsonLd(show, siteUrl = "") {
+  const nameText = typeof show?.name === "string" ? show.name.trim() : "";
+  if (!nameText) return null;
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "TVSeries",
+    name: nameText,
+  };
+  const description = truncateDescription(show?.overview, 300);
+  if (description) schema.description = description;
+  const image = buildTmdbImageUrl(show?.backdrop_path, "w1280") || buildTmdbImageUrl(show?.poster_path, "w500");
+  if (image) schema.image = image;
+  if (typeof show?.first_air_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(show.first_air_date)) {
+    schema.startDate = show.first_air_date;
+  }
+  if (Array.isArray(show?.genres) && show.genres.length) {
+    schema.genre = show.genres.map((genre) => genre?.name).filter(Boolean).slice(0, 5);
+  }
+  if (Number.isInteger(show?.number_of_seasons) && show.number_of_seasons > 0) {
+    schema.numberOfSeasons = show.number_of_seasons;
+  }
+  if (Number.isInteger(show?.number_of_episodes) && show.number_of_episodes > 0) {
+    schema.numberOfEpisodes = show.number_of_episodes;
+  }
+  const voteAverage = Number(show?.vote_average);
+  const voteCount = Number(show?.vote_count);
+  if (Number.isFinite(voteAverage) && voteAverage > 0 && Number.isFinite(voteCount) && voteCount > 0) {
+    schema.aggregateRating = {
+      "@type": "AggregateRating",
+      ratingValue: Number(voteAverage.toFixed(1)),
+      bestRating: 10,
+      worstRating: 0,
+      ratingCount: Math.round(voteCount),
+    };
+  }
+  const canonicalUrl = buildCanonicalUrl(show?.id ? `/series/${encodeURIComponent(String(show.id))}` : "", siteUrl);
+  if (canonicalUrl) schema.url = canonicalUrl;
+  return schema;
+}

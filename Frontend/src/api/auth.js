@@ -67,6 +67,7 @@ export const getAuthSession = () => request("/auth/session/");
 export const signUpWithEmail = (name, email, password) => request("/auth/signup/", { method: "POST", body: { name, email, password } });
 export const signInWithEmail = (email, password) => request("/auth/login/", { method: "POST", body: { email, password } });
 export const signInWithGoogle = (credential) => request("/auth/google/", { method: "POST", body: { credential }, allowCsrfRetry: true });
+export const signInWithGoogleAccessToken = (accessToken) => request("/auth/google/", { method: "POST", body: { access_token: accessToken }, allowCsrfRetry: true });
 export const updateAccountProfile = (profile) => request("/auth/profile/", { method: "PUT", body: profile });
 export const signOutFromAccount = async () => {
   try {

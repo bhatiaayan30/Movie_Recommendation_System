@@ -32,6 +32,18 @@ export function computeGoogleButtonWidth(containerWidth) {
   return Math.max(200, Math.min(400, Math.floor(numeric)));
 }
 
+export function getGoogleButtonOptions({ isSignup = false, theme = "dark", containerWidth } = {}) {
+  return {
+    type: "standard",
+    theme: theme === "light" ? "outline" : "filled_black",
+    size: "large",
+    shape: "rectangular",
+    text: isSignup ? "signup_with" : "signin_with",
+    width: computeGoogleButtonWidth(containerWidth),
+    logo_alignment: "center",
+  };
+}
+
 export function createGoogleIdInitializer() {
   let initializedClientId = "";
   let activeCallback = null;
@@ -60,6 +72,88 @@ export function createGoogleIdInitializer() {
 }
 
 export const googleIdInitializer = createGoogleIdInitializer();
+
+export function loadGoogleOAuthScript({
+  windowRef = typeof window !== "undefined" ? window : null,
+  documentRef = typeof document !== "undefined" ? document : null,
+  timeoutMs = 10_000,
+} = {}) {
+  if (windowRef?.google?.accounts?.oauth2) {
+    return Promise.resolve(windowRef.google.accounts.oauth2);
+  }
+  return loadGoogleIdentityScript({ windowRef, documentRef, timeoutMs }).then(() => {
+    if (windowRef?.google?.accounts?.oauth2) {
+      return windowRef.google.accounts.oauth2;
+    }
+    throw new Error("Google OAuth sign-in loaded without initializing.");
+  });
+}
+
+export function createGoogleTokenRequester() {
+  let initializedClientId = "";
+  let tokenClient = null;
+  let activeHandlers = null;
+
+  return {
+    prepare(oauth2Api, clientId) {
+      if (tokenClient && initializedClientId === clientId) return tokenClient;
+      tokenClient = oauth2Api.initTokenClient({
+        client_id: clientId,
+        scope: "openid email profile",
+        callback: (response) => {
+          const handlers = activeHandlers;
+          activeHandlers = null;
+          if (!handlers) return;
+          if (response?.error) {
+            handlers.onError(new Error(response.error_description || "Google sign-in could not be completed. Please try again."));
+            return;
+          }
+          const accessToken = typeof response?.access_token === "string" ? response.access_token.trim() : "";
+          if (!accessToken) {
+            handlers.onError(new Error("Google did not return a sign-in token. Please try again."));
+            return;
+          }
+          handlers.onToken(accessToken);
+        },
+        error_callback: (error) => {
+          const handlers = activeHandlers;
+          activeHandlers = null;
+          if (!handlers) return;
+          if (error?.type === "popup_closed") {
+            handlers.onCancel();
+            return;
+          }
+          if (error?.type === "popup_failed_to_open") {
+            handlers.onError(new Error("Your browser blocked the Google sign-in popup. Allow popups for this site and try again."));
+            return;
+          }
+          handlers.onError(new Error("Google sign-in was interrupted. Please try again."));
+        },
+      });
+      initializedClientId = clientId;
+      return tokenClient;
+    },
+    request(handlers) {
+      if (!tokenClient) {
+        handlers?.onError?.(new Error("Google sign-in is still loading. Please try again in a moment."));
+        return false;
+      }
+      activeHandlers = handlers;
+      tokenClient.requestAccessToken();
+      return true;
+    },
+    cancel() {
+      activeHandlers = null;
+    },
+    reset() {
+      initializedClientId = "";
+      tokenClient = null;
+      activeHandlers = null;
+    },
+  };
+}
+
+export const googleTokenRequester = createGoogleTokenRequester();
 
 export function loadGoogleIdentityScript({
   windowRef = typeof window !== "undefined" ? window : null,

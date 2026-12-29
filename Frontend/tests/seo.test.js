@@ -2,8 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildCanonicalUrl,
+  buildMovieJsonLd,
   buildMovieMeta,
+  buildSeriesJsonLd,
   buildSeriesMeta,
+  buildWebsiteJsonLd,
   normalizeSiteUrl,
   truncateDescription,
 } from "../src/utils/seo.js";
@@ -80,4 +83,53 @@ test("buildSeriesMeta produces series metadata and falls back to poster image", 
   assert.equal(meta.canonicalPath, "/series/224377");
   assert.equal(meta.canonicalUrl, "https://movzen.example/series/224377");
   assert.match(meta.description, /Harry Potter \(2026\)/);
+});
+
+test("JSON-LD builders emit valid structured data and omit empty/invalid fields", () => {
+  const site = buildWebsiteJsonLd("https://movzen.example/");
+  assert.equal(site["@type"], "WebSite");
+  assert.equal(site.url, "https://movzen.example/");
+  assert.equal(site.potentialAction["@type"], "SearchAction");
+
+  const siteNoUrl = buildWebsiteJsonLd("");
+  assert.equal(siteNoUrl.url, undefined);
+  assert.equal(siteNoUrl.potentialAction, undefined);
+
+  const movie = buildMovieJsonLd(
+    {
+      id: 27205,
+      title: "Inception",
+      overview: "Dream heist.",
+      release_date: "2010-07-15",
+      poster_path: "/poster.jpg",
+      genres: [{ name: "Action" }, { name: "Sci-Fi" }],
+      credits: { crew: [{ job: "Director", name: "Christopher Nolan" }], cast: [{ name: "Leonardo DiCaprio" }] },
+      vote_average: 8.4,
+      vote_count: 35000,
+    },
+    "https://movzen.example",
+  );
+  assert.equal(movie["@type"], "Movie");
+  assert.equal(movie.aggregateRating.ratingValue, 8.4);
+  assert.equal(movie.director[0].name, "Christopher Nolan");
+  assert.equal(movie.url, "https://movzen.example/movies/27205");
+  assert.equal(buildMovieJsonLd({ id: 1 }), null);
+
+  const series = buildSeriesJsonLd(
+    {
+      id: 1396,
+      name: "Breaking Bad",
+      first_air_date: "2008-01-20",
+      number_of_seasons: 5,
+      number_of_episodes: 62,
+      vote_average: 8.9,
+      vote_count: 15000,
+    },
+    "https://movzen.example",
+  );
+  assert.equal(series["@type"], "TVSeries");
+  assert.equal(series.numberOfSeasons, 5);
+  assert.equal(series.numberOfEpisodes, 62);
+  assert.equal(series.url, "https://movzen.example/series/1396");
+  assert.equal(buildSeriesJsonLd({ id: 2 }), null);
 });

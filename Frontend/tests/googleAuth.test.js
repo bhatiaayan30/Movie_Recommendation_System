@@ -7,8 +7,11 @@ import {
   GOOGLE_SCRIPT_URL,
   computeGoogleButtonWidth,
   createGoogleIdInitializer,
+  createGoogleTokenRequester,
+  getGoogleButtonOptions,
   getGoogleClientState,
   loadGoogleIdentityScript,
+  loadGoogleOAuthScript,
   normalizeGoogleClientId,
 } from "../src/utils/googleAuth.js";
 
@@ -116,6 +119,27 @@ test("computeGoogleButtonWidth clamps to GIS integer bounds [200, 400]", () => {
   assert.equal(computeGoogleButtonWidth(120), 200);
   assert.equal(computeGoogleButtonWidth(319.9), 319);
   assert.equal(computeGoogleButtonWidth(520), 400);
+});
+
+test("getGoogleButtonOptions adapts theme, text, and width cleanly", () => {
+  assert.deepEqual(getGoogleButtonOptions({ isSignup: false, theme: "dark", containerWidth: 424 }), {
+    type: "standard",
+    theme: "filled_black",
+    size: "large",
+    shape: "rectangular",
+    text: "signin_with",
+    width: 400,
+    logo_alignment: "center",
+  });
+  assert.deepEqual(getGoogleButtonOptions({ isSignup: true, theme: "light", containerWidth: 320.6 }), {
+    type: "standard",
+    theme: "outline",
+    size: "large",
+    shape: "rectangular",
+    text: "signup_with",
+    width: 320,
+    logo_alignment: "center",
+  });
 });
 
 test("createGoogleIdInitializer initializes once per client ID and dispatches to latest callback", () => {
@@ -260,4 +284,112 @@ test("vercel.json configures CSP and COOP headers compatible with Google Sign-In
   assert.match(byKey["Content-Security-Policy"], /script-src[^;]*https:\/\/accounts\.google\.com/);
   assert.match(byKey["Content-Security-Policy"], /style-src[^;]*https:\/\/accounts\.google\.com/);
   assert.match(byKey["Content-Security-Policy"], /frame-src[^;]*https:\/\/accounts\.google\.com/);
+});
+
+test("createGoogleTokenRequester initializes once and handles token, cancel, popup-block, and error", () => {
+  const requester = createGoogleTokenRequester();
+  let initCount = 0;
+  let capturedConfig = null;
+  let requestCount = 0;
+  const oauth2Api = {
+    initTokenClient(config) {
+      initCount += 1;
+      capturedConfig = config;
+      return {
+        requestAccessToken() {
+          requestCount += 1;
+        },
+      };
+    },
+  };
+
+  requester.prepare(oauth2Api, VALID_CLIENT_ID);
+  requester.prepare(oauth2Api, VALID_CLIENT_ID);
+  assert.equal(initCount, 1);
+  assert.equal(capturedConfig.client_id, VALID_CLIENT_ID);
+  assert.equal(capturedConfig.scope, "openid email profile");
+
+  const events = [];
+  const handlers = {
+    onToken: (tok) => events.push(["token", tok]),
+    onCancel: () => events.push(["cancel"]),
+    onError: (err) => events.push(["error", err.message]),
+  };
+
+  assert.equal(requester.request(handlers), true);
+  capturedConfig.callback({ access_token: "  ya29.abc  " });
+  assert.deepEqual(events, [["token", "ya29.abc"]]);
+
+  requester.request(handlers);
+  capturedConfig.error_callback({ type: "popup_closed" });
+  assert.deepEqual(events.at(-1), ["cancel"]);
+
+  requester.request(handlers);
+  capturedConfig.error_callback({ type: "popup_failed_to_open" });
+  assert.match(events.at(-1)[1], /popup/i);
+
+  requester.request(handlers);
+  capturedConfig.callback({ error: "access_denied", error_description: "Denied by user" });
+  assert.deepEqual(events.at(-1), ["error", "Denied by user"]);
+
+  // After cancel(), late callbacks are ignored.
+  requester.request(handlers);
+  requester.cancel();
+  capturedConfig.callback({ access_token: "late" });
+  assert.equal(events.length, 4);
+  assert.equal(requestCount, 5);
+});
+
+test("loadGoogleOAuthScript reuses existing oauth2 API, loads when present, and rejects if missing", async () => {
+  const existingWindow = { google: { accounts: { oauth2: { initTokenClient() {} } } } };
+  const existingApi = await loadGoogleOAuthScript({ windowRef: existingWindow, documentRef: null });
+  assert.equal(existingApi, existingWindow.google.accounts.oauth2);
+
+  // When script loads with both id and oauth2 APIs:
+  const okDom = createFakeDom({ scriptBehavior: "hang" });
+  const origOkAppend = okDom.documentRef.head.appendChild.bind(okDom.documentRef.head);
+  okDom.documentRef.head.appendChild = (el) => {
+    origOkAppend(el);
+    queueMicrotask(() => {
+      okDom.windowRef.google = {
+        accounts: {
+          id: { initialize() {}, renderButton() {} },
+          oauth2: { initTokenClient() {} },
+        },
+      };
+      el.dispatch("load");
+    });
+  };
+  const loadedApi = await loadGoogleOAuthScript({ windowRef: okDom.windowRef, documentRef: okDom.documentRef });
+  assert.equal(loadedApi, okDom.windowRef.google.accounts.oauth2);
+
+  // When script loads without oauth2:
+  const missingDom = createFakeDom({ scriptBehavior: "load" });
+  await assert.rejects(() => loadGoogleOAuthScript({ windowRef: missingDom.windowRef, documentRef: missingDom.documentRef }), /oauth|initializing/i);
+});
+
+test("signInWithGoogleAccessToken posts access_token to /auth/google/", async () => {
+  const prevFetch = globalThis.fetch;
+  const prevDocument = globalThis.document;
+  try {
+    globalThis.document = { cookie: "csrftoken=tok-xyz" };
+    let capturedBody = null;
+    let capturedUrl = "";
+    globalThis.fetch = async (url, options = {}) => {
+      capturedUrl = url;
+      capturedBody = JSON.parse(options.body);
+      return new Response(JSON.stringify({ authenticated: true, user: { id: "u2", email: "b@example.com" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const authModule = await import("../src/api/auth.js");
+    const result = await authModule.signInWithGoogleAccessToken("ya29.test-token");
+    assert.equal(result.authenticated, true);
+    assert.ok(capturedUrl.endsWith("/auth/google/"));
+    assert.deepEqual(capturedBody, { access_token: "ya29.test-token" });
+  } finally {
+    globalThis.fetch = prevFetch;
+    globalThis.document = prevDocument;
+  }
 });

@@ -58,7 +58,7 @@ export default function SettingsPage() {
           <Link to="/history"><strong>{watched.length}</strong><span>Watched titles</span><ArrowRight size={14} /></Link>
           <Link to="/profile"><strong>{Object.keys(ratings).length}</strong><span>Your ratings</span><ArrowRight size={14} /></Link>
         </div>
-        <p className="privacy-note">Guest watchlist, ratings, and watched titles stay on this device. After sign-in, movie activity syncs with your Django account. Email reminders are not connected yet.</p>
+        <p className="privacy-note">Guest watchlist, ratings, and watched titles stay on this device. After sign-in, movie activity syncs with your Django account. Email reminders are not connected yet. Read our <Link className="inline-legal-link" to="/privacy">Privacy Policy</Link> or <Link className="inline-legal-link" to="/terms">Terms of Use</Link>.</p>
       </section>
     </div>
   </main>;

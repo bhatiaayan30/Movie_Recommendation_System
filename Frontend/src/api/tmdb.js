@@ -57,6 +57,10 @@ export const discoverMovies = (params, signal) => {
 export const getMovie = (id, signal) => request("/movies/" + encodeURIComponent(id) + "/", { signal });
 export const getJson = (path, signal) => request(path, { signal });
 
+const ALLOWED_IMAGE_SIZES = new Set(["w92", "w154", "w185", "w342", "w500", "w780", "w1280", "original"]);
+
 export function imageUrl(path, size = "w500") {
-  return path ? "https://image.tmdb.org/t/p/" + size + path : "";
+  if (typeof path !== "string" || !/^\/[A-Za-z0-9._-]+$/.test(path)) return "";
+  const safeSize = ALLOWED_IMAGE_SIZES.has(size) ? size : "w500";
+  return "https://image.tmdb.org/t/p/" + safeSize + path;
 }

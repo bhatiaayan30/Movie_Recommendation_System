@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { ArrowLeft, Check, Clock3, ExternalLink, Image, Play, Star } from "lucide-react";
+import { ArrowLeft, Check, Clock3, ExternalLink, Image, Play, Star, X } from "lucide-react";
 import { imageUrl } from "../api/tmdb";
 import useApi from "../hooks/useApi";
 import usePageMeta from "../hooks/usePageMeta";
-import { buildMovieMeta } from "../utils/seo";
+import { buildMovieJsonLd, buildMovieMeta } from "../utils/seo";
 import { safeExternalUrl } from "../utils/url";
 import { REGION_OPTIONS, useApp } from "../context/AppContext";
 import MovieGrid, { EmptyState, ErrorState, LoadingGrid } from "../components/MovieGrid";
 import WatchlistAction from "../components/WatchlistAction";
 import MovieRating from "../components/MovieRating";
+
+const SITE_URL = import.meta.env.VITE_SITE_URL || "";
 
 const providerTypes = ["flatrate", "free", "ads", "rent", "buy"];
 const currency = (amount) => amount ? new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(amount) : "—";
@@ -24,6 +26,7 @@ export default function MovieDetailsPage() {
   const [selectedImage, setSelectedImage] = useState(null);
   const [showAllImages, setShowAllImages] = useState(false);
   const [region, setRegion] = useState(preferences.region);
+  const modalRef = useRef(null);
   const movie = details.data;
   const alreadyWatched = watched.some((item) => String(item.id) === String(id));
   const trailer = movie?.videos?.results?.find((video) => video.site === "YouTube" && ["Trailer", "Teaser"].includes(video.type));
@@ -65,19 +68,45 @@ export default function MovieDetailsPage() {
         noIndex: true,
       };
     }
-    return { ...buildMovieMeta(movie, "", id), noIndex: false };
+    return {
+      ...buildMovieMeta(movie, SITE_URL, id),
+      noIndex: false,
+      jsonLd: buildMovieJsonLd(movie, SITE_URL),
+    };
   }, [details.loading, details.error, movie, id]);
   usePageMeta(pageMeta);
 
   useEffect(() => {
     if (!playing && !selectedImage) return undefined;
-    const closeOnEscape = (event) => {
-      if (event.key !== "Escape") return;
-      setPlaying(false);
-      setSelectedImage(null);
+    const previousFocus = document.activeElement;
+    const dialog = modalRef.current;
+    const focusables = () => Array.from(dialog?.querySelectorAll('button:not([disabled]), [href], iframe, [tabindex]:not([tabindex="-1"])') || []);
+    (focusables()[0] || dialog)?.focus();
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setPlaying(false);
+        setSelectedImage(null);
+        return;
+      }
+      if (event.key === "Tab") {
+        const items = focusables();
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
   }, [playing, selectedImage]);
 
   if (details.loading) return <main id="main-content" className="page-main detail-loading"><LoadingGrid count={3} /></main>;
@@ -103,9 +132,10 @@ export default function MovieDetailsPage() {
   const productionCountries = movie.production_countries?.map((item) => item.name).join(" · ");
   const spokenLanguages = movie.spoken_languages?.map((item) => item.english_name || item.name).join(" · ");
 
+  const backdropUrl = imageUrl(movie.backdrop_path, "w1280");
   return <main id="main-content" className="detail-main">
     <Link className="back-link" to="/discover"><ArrowLeft size={15} /> Back to discovery</Link>
-    <section className="detail-hero" style={{ backgroundImage: movie.backdrop_path ? "linear-gradient(90deg,rgba(12,14,11,.98) 1%,rgba(12,14,11,.84) 48%,rgba(12,14,11,.18) 100%),linear-gradient(0deg,#10120f,transparent 55%),url(" + imageUrl(movie.backdrop_path, "w1280") + ")" : undefined }}>
+    <section className="detail-hero" style={backdropUrl ? { "--movie-backdrop": `url("${backdropUrl}")` } : undefined}>
       <div className="detail-copy">
         <p className="eyebrow">{movie.genres?.map((genre) => genre.name).join(" · ") || "FEATURE FILM"}</p>
         <h1>{movie.title}</h1>
@@ -127,7 +157,7 @@ export default function MovieDetailsPage() {
 
     {images.length > 0 && <section className="content-section media-gallery-section"><div className="section-heading"><div><p className="eyebrow"><Image size={14} /> FRAMES FROM THE FILM</p><h2>Gallery <small>{images.length} images</small></h2></div>{images.length > 12 && <button className="text-link gallery-toggle" type="button" onClick={() => setShowAllImages((current) => !current)}>{showAllImages ? "Show fewer" : "Show all images"}</button>}</div><div className="media-gallery">{visibleImages.map((asset, index) => <button className={asset.kind === "Poster" ? "gallery-image gallery-poster" : asset.kind === "Logo" ? "gallery-image gallery-logo" : "gallery-image"} type="button" key={asset.file_path + index} onClick={() => setSelectedImage(asset.file_path)} aria-label={"Open " + asset.kind.toLowerCase() + " image " + (index + 1)}><img src={imageUrl(asset.file_path, asset.kind === "Poster" ? "w500" : "w780")} alt={movie.title + " " + asset.kind.toLowerCase()} loading="lazy" decoding="async" /><span>{asset.kind}</span></button>)}</div></section>}
 
-    {(cast.length > 0 || crew.length > 0) && <section className="cast-section"><div><p className="eyebrow">CAST AND CREW</p><h2>Cast &amp; crew</h2>{director && <p className="director-credit">Directed by <strong>{director.name}</strong></p>}</div><div className="people-content">{cast.length > 0 && <div className="cast-list">{cast.map((person) => <article className="person-card" key={person.credit_id || person.id}><div className="person-photo">{person.profile_path ? <img src={imageUrl(person.profile_path, "w185")} alt={person.name} loading="lazy" decoding="async" /> : <span>{person.name?.slice(0, 1) || "?"}</span>}</div><strong>{person.name}</strong><small>{person.character || "Cast"}</small></article>)}</div>}{crew.length > 0 && <div className="crew-list"><p className="eyebrow">CREW</p>{crew.map((person) => <span key={person.credit_id || person.id + person.job}><strong>{person.name}</strong><small>{person.job}</small></span>)}</div>}</div></section>}
+    {(cast.length > 0 || crew.length > 0) && <section className="cast-section"><div><p className="eyebrow">CAST AND CREW</p><h2>Cast &amp; crew</h2>{director && <p className="director-credit">Directed by <strong>{director.name}</strong></p>}</div><div className="people-content">{cast.length > 0 && <div className="cast-list">{cast.map((person) => <article className="person-card" key={person.credit_id || person.id}><div className="person-photo">{person.profile_path ? <img src={imageUrl(person.profile_path, "w185")} alt="" loading="lazy" decoding="async" /> : <span aria-hidden="true">{person.name?.slice(0, 1) || "?"}</span>}</div><strong>{person.name}</strong><small>{person.character || "Cast"}</small></article>)}</div>}{crew.length > 0 && <div className="crew-list"><p className="eyebrow">CREW</p>{crew.map((person) => <span key={person.credit_id || person.id + person.job}><strong>{person.name}</strong><small>{person.job}</small></span>)}</div>}</div></section>}
 
     {Object.keys(providerResults).length > 0 && <section className="provider-section"><div className="section-heading"><div><p className="eyebrow">WHERE TO WATCH</p><h2>Find it on streaming</h2></div><label className="sort-control">Region <select value={region} onChange={(event) => { setRegion(event.target.value); updatePreferences({ region: event.target.value }); }}>{REGION_OPTIONS.map(([code, name]) => <option value={code} key={code}>{name}</option>)}</select></label></div>{providerLinkUrl && <a className="provider-link" href={providerLinkUrl} target="_blank" rel="noreferrer">Availability details <ExternalLink size={14} /></a>}<div className="provider-groups">{providerTypes.map((type) => providers?.[type]?.length ? <div className="provider-group" key={type}><p>{type === "flatrate" ? "Stream" : type === "ads" ? "Watch with ads" : type.charAt(0).toUpperCase() + type.slice(1)}</p><div>{providers[type].map((provider) => <span className="provider-chip" key={provider.provider_id}>{provider.logo_path && <img src={imageUrl(provider.logo_path, "w92")} alt="" loading="lazy" decoding="async" />}<strong>{provider.provider_name}</strong></span>)}</div></div> : null)}</div>{providerTypes.every((type) => !providers?.[type]?.length) && <EmptyState title="No streaming listings here yet" copy="No provider details are available for this title in the selected region." />}</section>}
 
@@ -142,7 +172,7 @@ export default function MovieDetailsPage() {
 
     <section className="content-section similar-movies-section"><div className="section-heading"><div><p className="eyebrow">IF YOU LIKED THIS FILM</p><h2>Similar movies</h2><p>{similar.data?.source === "local-sample" ? "Genre matches from the small local sample catalog." : "Content matches from the Movzen catalog, with TMDB results used when the local model has no mapping."}</p></div></div>{similar.loading ? <LoadingGrid count={6} /> : similar.error ? <ErrorState message={similar.error} onRetry={similar.retry} /> : similar.data?.results?.length ? <MovieGrid movies={similar.data.results} /> : <EmptyState title="No similar titles found" copy="Try another movie from the discovery catalog." />}</section>
 
-    {playing && trailer && <div className="trailer-overlay" role="presentation" onClick={() => setPlaying(false)}><div className="trailer-modal" role="dialog" aria-modal="true" aria-label="Official movie trailer" onClick={(event) => event.stopPropagation()}><button className="trailer-close" type="button" onClick={() => setPlaying(false)} aria-label="Close trailer">×</button><iframe src={"https://www.youtube-nocookie.com/embed/" + trailer.key + "?autoplay=1"} title={movie.title + " official trailer"} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen /></div></div>}
-    {selectedImage && <div className="image-overlay" role="presentation" onClick={() => setSelectedImage(null)}><div className="image-modal" role="dialog" aria-modal="true" aria-label={movie.title + " gallery image"} onClick={(event) => event.stopPropagation()}><button className="trailer-close" type="button" onClick={() => setSelectedImage(null)} aria-label="Close image">×</button><img src={imageUrl(selectedImage, "original")} alt={movie.title + " gallery"} decoding="async" /></div></div>}
+    {playing && trailer && <div className="trailer-overlay" role="presentation" onClick={() => setPlaying(false)}><div ref={modalRef} className="trailer-modal" role="dialog" aria-modal="true" aria-label="Official movie trailer" tabIndex={-1} onClick={(event) => event.stopPropagation()}><button className="trailer-close" type="button" onClick={() => setPlaying(false)} aria-label="Close trailer"><X size={20} /></button><iframe src={"https://www.youtube-nocookie.com/embed/" + encodeURIComponent(trailer.key) + "?autoplay=1"} title={movie.title + " official trailer"} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen /></div></div>}
+    {selectedImage && <div className="image-overlay" role="presentation" onClick={() => setSelectedImage(null)}><div ref={modalRef} className="image-modal" role="dialog" aria-modal="true" aria-label={movie.title + " gallery image"} tabIndex={-1} onClick={(event) => event.stopPropagation()}><button className="trailer-close" type="button" onClick={() => setSelectedImage(null)} aria-label="Close image"><X size={20} /></button><img src={imageUrl(selectedImage, "original")} alt={movie.title + " gallery"} decoding="async" /></div></div>}
   </main>;
 }

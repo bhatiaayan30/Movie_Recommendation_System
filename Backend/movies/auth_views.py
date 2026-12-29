@@ -1,6 +1,9 @@
 import json
 import logging
 import re
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request as UrlRequest, urlopen
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
@@ -24,6 +27,66 @@ logger = logging.getLogger(__name__)
 PHONE_PATTERN = re.compile(r"[+0-9() .-]{7,20}")
 GOOGLE_PLACEHOLDER_CLIENT_ID = "your-google-web-client-id.apps.googleusercontent.com"
 MAX_GOOGLE_CREDENTIAL_LENGTH = 8192
+GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
+GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+GOOGLE_HTTP_TIMEOUT_SECONDS = 10
+
+
+def _google_json_request(url, *, data=None, headers=None):
+    req = UrlRequest(url, data=data, headers={"Accept": "application/json", **(headers or {})})
+    try:
+        with urlopen(req, timeout=GOOGLE_HTTP_TIMEOUT_SECONDS) as resp:
+            raw = resp.read().decode("utf-8")
+    except HTTPError as error:
+        if error.code in (400, 401, 403):
+            raise ValueError("Google rejected the access token.") from error
+        raise RuntimeError(f"Google verification service returned HTTP {error.code}.") from error
+    except (URLError, TimeoutError, OSError) as error:
+        raise RuntimeError("Could not reach Google verification service.") from error
+    try:
+        payload = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise RuntimeError("Google verification service returned invalid JSON.") from error
+    if not isinstance(payload, dict):
+        raise ValueError("Google returned an invalid token payload.")
+    return payload
+
+
+def _verify_google_access_token(access_token, client_id):
+    body = urlencode({"access_token": access_token}).encode("utf-8")
+    info = _google_json_request(
+        GOOGLE_TOKENINFO_URL,
+        data=body,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    aud = info.get("aud").strip() if isinstance(info.get("aud"), str) else ""
+    azp = info.get("azp").strip() if isinstance(info.get("azp"), str) else ""
+    if aud != client_id or (azp and azp != client_id):
+        raise ValueError("Google access token audience does not match this app.")
+    try:
+        expires_in = int(info.get("expires_in", 0))
+    except (TypeError, ValueError) as error:
+        raise ValueError("Google access token has an invalid expiration.") from error
+    if expires_in <= 0:
+        raise ValueError("Google access token is expired.")
+    raw_scope = info.get("scope") if isinstance(info.get("scope"), str) else ""
+    scopes = set(raw_scope.split())
+    if not ({"email", "https://www.googleapis.com/auth/userinfo.email"} & scopes):
+        raise ValueError("Google access token does not grant email access.")
+
+    userinfo = _google_json_request(
+        GOOGLE_USERINFO_URL,
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    info_sub = info.get("sub").strip() if isinstance(info.get("sub"), str) else ""
+    user_sub = userinfo.get("sub").strip() if isinstance(userinfo.get("sub"), str) else ""
+    if info_sub and user_sub and info_sub != user_sub:
+        raise ValueError("Google account identifier mismatch.")
+    info_email = info.get("email").strip().lower() if isinstance(info.get("email"), str) else ""
+    user_email = userinfo.get("email").strip().lower() if isinstance(userinfo.get("email"), str) else ""
+    if info_email and user_email and info_email != user_email:
+        raise ValueError("Google account email mismatch.")
+    return userinfo
 
 
 def _user_data(user):
@@ -189,32 +252,44 @@ def google_login(request):
     if data is None:
         return JsonResponse({"detail": "Send a valid JSON request."}, status=400)
     raw_credential = data.get("credential")
+    raw_access_token = data.get("access_token")
     credential = raw_credential.strip() if isinstance(raw_credential, str) else ""
-    if not credential or len(credential) > MAX_GOOGLE_CREDENTIAL_LENGTH:
+    access_token = raw_access_token.strip() if isinstance(raw_access_token, str) else ""
+    if (not credential and not access_token) or len(credential) > MAX_GOOGLE_CREDENTIAL_LENGTH or len(access_token) > MAX_GOOGLE_CREDENTIAL_LENGTH:
         return JsonResponse({"detail": "Google did not return a valid sign-in credential."}, status=400)
     client_id = (settings.GOOGLE_CLIENT_ID or "").strip()
     if len(client_id) >= 2 and client_id[0] == client_id[-1] and client_id[0] in ("'", '"'):
         client_id = client_id[1:-1].strip()
     if not client_id or client_id.lower() == GOOGLE_PLACEHOLDER_CLIENT_ID:
         return JsonResponse({"detail": "Google sign-in is not configured on the server yet."}, status=503)
-    try:
-        from google.auth.transport.requests import Request as GoogleRequest
-        from google.oauth2 import id_token
-    except ImportError:
-        return JsonResponse({"detail": "Install the Google authentication package to enable Google sign-in."}, status=503)
-    try:
-        claims = id_token.verify_oauth2_token(
-            credential,
-            GoogleRequest(),
-            client_id,
-            clock_skew_in_seconds=10,
-        )
-    except ValueError as error:
-        logger.warning("Google ID token verification rejected (%s).", type(error).__name__)
-        return JsonResponse({"detail": "Google could not verify this sign-in. Please try again."}, status=401)
-    except Exception as error:
-        logger.warning("Google ID token verification service error (%s).", type(error).__name__)
-        return JsonResponse({"detail": "Google sign-in could not reach the verification service."}, status=503)
+    if credential:
+        try:
+            from google.auth.transport.requests import Request as GoogleRequest
+            from google.oauth2 import id_token
+        except ImportError:
+            return JsonResponse({"detail": "Install the Google authentication package to enable Google sign-in."}, status=503)
+        try:
+            claims = id_token.verify_oauth2_token(
+                credential,
+                GoogleRequest(),
+                client_id,
+                clock_skew_in_seconds=10,
+            )
+        except ValueError as error:
+            logger.warning("Google ID token verification rejected (%s).", type(error).__name__)
+            return JsonResponse({"detail": "Google could not verify this sign-in. Please try again."}, status=401)
+        except Exception as error:
+            logger.warning("Google ID token verification service error (%s).", type(error).__name__)
+            return JsonResponse({"detail": "Google sign-in could not reach the verification service."}, status=503)
+    else:
+        try:
+            claims = _verify_google_access_token(access_token, client_id)
+        except ValueError as error:
+            logger.warning("Google access token verification rejected (%s).", type(error).__name__)
+            return JsonResponse({"detail": "Google could not verify this sign-in. Please try again."}, status=401)
+        except Exception as error:
+            logger.warning("Google access token verification service error (%s).", type(error).__name__)
+            return JsonResponse({"detail": "Google sign-in could not reach the verification service."}, status=503)
     if not isinstance(claims, dict):
         return JsonResponse({"detail": "Google could not verify this sign-in. Please try again."}, status=401)
     raw_email = claims.get("email")

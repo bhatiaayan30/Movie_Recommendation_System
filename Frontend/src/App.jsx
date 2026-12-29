@@ -3,8 +3,8 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useSearchPar
 import { ArrowRight, ArrowUp, Clock3, UserPlus, UserRound, X } from "lucide-react";
 import { AppProvider, useApp } from "./context/AppContext";
 import Navbar from "./components/Navbar";
+import Footer from "./components/Footer";
 import HomePage from "./pages/HomePage";
-import MovzenLogo from "./components/MovzenLogo";
 import "./styles.css";
 import "./feature-styles.css";
 
@@ -22,6 +22,9 @@ const SeriesDetailsPage = lazy(() => import("./pages/SeriesDetailsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const PersonalizationPage = lazy(() => import("./pages/PersonalizationPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
+const AboutPage = lazy(() => import("./pages/AboutPage"));
+const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
+const TermsPage = lazy(() => import("./pages/TermsPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 
 function ScrollToTop() {
@@ -63,10 +66,6 @@ function FloatingScrollToTop() {
   };
 
   return <button className="floating-top" type="button" onClick={scrollToTop} aria-label="Scroll to top"><ArrowUp size={18} strokeWidth={1.8} /></button>;
-}
-
-function Footer() {
-  return <footer className="site-footer"><Link className="brand" to="/"><MovzenLogo compact /><span>movzen<span className="brand-period">.</span></span></Link><p>Stories worth staying in for.</p><a className="tmdb-attribution" href="https://www.themoviedb.org" target="_blank" rel="noreferrer"><img width="32" height="23" src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg" alt="TMDB" loading="lazy" decoding="async" /><span>Movie data &amp; images by TMDB</span></a><small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></footer>;
 }
 
 function LegacyGenresRedirect() {
@@ -201,6 +200,9 @@ function RouteContent() {
         <Route path="/personalization" element={<PersonalizationPage />} />
         <Route path="/signin" element={<AuthPage key="signin" mode="signin" />} />
         <Route path="/signup" element={<AuthPage key="signup" mode="signup" />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>

@@ -4,6 +4,7 @@ import { Clapperboard, Compass, CreditCard, Film, Globe2, Heart, History, LogOut
 import MovzenLogo from "./MovzenLogo";
 import { REGION_OPTIONS, useApp } from "../context/AppContext";
 import { getJson, imageUrl } from "../api/tmdb";
+import { getUserInitial } from "../utils/user";
 
 const links = [
   { to: "/", label: "Home", icon: Clapperboard, end: true },
@@ -40,6 +41,8 @@ export default function Navbar() {
   const accountRef = useRef(null);
   const regionRef = useRef(null);
   const accountButtonRef = useRef(null);
+  const regionButtonRef = useRef(null);
+  const mobileToggleRef = useRef(null);
   const location = useLocation();
   const navigate = useNavigate();
   const closeMenus = () => {
@@ -85,8 +88,14 @@ export default function Navbar() {
       if (event.key !== "Escape") return;
       setSearchOpen(false);
       setSearchError("");
-      setMobileOpen(false);
-      setRegionOpen(false);
+      if (mobileOpen) {
+        setMobileOpen(false);
+        mobileToggleRef.current?.focus();
+      }
+      if (regionOpen) {
+        setRegionOpen(false);
+        regionButtonRef.current?.focus();
+      }
       if (accountOpen) {
         setAccountOpen(false);
         accountButtonRef.current?.focus();
@@ -98,7 +107,7 @@ export default function Navbar() {
       document.removeEventListener("pointerdown", closeOnOutside);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [accountOpen, regionOpen]);
+  }, [accountOpen, regionOpen, mobileOpen]);
 
   const runSearch = (rawQuery) => {
     const query = rawQuery.trim();
@@ -149,7 +158,10 @@ export default function Navbar() {
     signOut();
     setAccountOpen(false);
   };
+  const userInitial = signedIn ? getUserInitial(profile?.name || authUser?.name, profile?.email || authUser?.email) : "";
+  const showUserInitial = signedIn && !profile?.photo && Boolean(userInitial);
   const selectedRegion = REGION_OPTIONS.find(([code]) => code === preferences.region)?.[1] || preferences.region;
+  const filteredRegions = REGION_OPTIONS.filter(([, name]) => name.toLowerCase().includes(regionQuery.trim().toLowerCase()));
   const [routeAnnouncement, setRouteAnnouncement] = useState("");
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -174,14 +186,14 @@ export default function Navbar() {
         </nav>
         <div className="header-tools">
           <div className="region-picker" ref={regionRef}>
-            <button className={regionOpen ? "region-trigger active" : "region-trigger"} type="button" onClick={() => setRegionOpen((open) => !open)} aria-label={"Choose streaming region, currently " + selectedRegion} aria-expanded={regionOpen} aria-controls="header-region-popover" title={"Streaming region: " + selectedRegion}>
-              <img className="region-flag" width="20" height="14" src={`https://flagcdn.com/w40/${preferences.region.toLowerCase()}.png`} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /><span>{preferences.region}</span>
+            <button ref={regionButtonRef} className={regionOpen ? "region-trigger active" : "region-trigger"} type="button" onClick={() => setRegionOpen((open) => !open)} aria-label={"Choose streaming region, currently " + selectedRegion} aria-expanded={regionOpen} aria-controls="header-region-popover" title={"Streaming region: " + selectedRegion}>
+              <img className="region-flag" width="20" height="14" src={`https://flagcdn.com/w40/${preferences.region.toLowerCase()}.png`} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = "none"; }} /><span>{preferences.region}</span>
             </button>
             {regionOpen && <div id="header-region-popover" className="region-popover">
               <p className="eyebrow">YOUR REGION</p>
               <label htmlFor="header-region-search">Movies and streaming availability</label>
               <input id="header-region-search" className="region-search" placeholder="Find a country…" value={regionQuery} onChange={(event) => setRegionQuery(event.target.value)} />
-              <div className="region-options">{REGION_OPTIONS.filter(([, name]) => name.toLowerCase().includes(regionQuery.toLowerCase())).map(([code, name]) => <button type="button" className={preferences.region === code ? "region-option selected" : "region-option"} key={code} onClick={() => { updatePreferences({ region: code }); setRegionOpen(false); setRegionQuery(""); }}><img width="20" height="14" src={`https://flagcdn.com/w40/${code.toLowerCase()}.png`} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /><span>{name}</span><small>{code}</small></button>)}</div>
+              <div className="region-options">{filteredRegions.length ? filteredRegions.map(([code, name]) => <button type="button" className={preferences.region === code ? "region-option selected" : "region-option"} key={code} onClick={() => { updatePreferences({ region: code }); setRegionOpen(false); setRegionQuery(""); }}><img width="20" height="14" src={`https://flagcdn.com/w40/${code.toLowerCase()}.png`} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = "none"; }} /><span>{name}</span><small>{code}</small></button>) : <p className="region-empty" role="status">No countries match “{regionQuery.trim()}”.</p>}</div>
               <small>Used for regional movie discovery and streaming listings.</small>
             </div>}
           </div>
@@ -205,12 +217,12 @@ export default function Navbar() {
             </div>}
           </form>
           <div className="account-menu-wrap" ref={accountRef} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setAccountOpen(false); }}>
-            <button ref={accountButtonRef} className={accountOpen ? "account-trigger active" : "account-trigger"} type="button" onClick={() => setAccountOpen((open) => !open)} aria-label={signedIn ? "Open account menu" : "Sign in or open account menu"} aria-expanded={accountOpen} aria-controls="account-navigation" title={signedIn ? profile?.name || "Your account" : "Sign in"}>
-              {signedIn && profile?.photo ? <img src={profile.photo} alt="" decoding="async" /> : <UserRound size={18} />}
+            <button ref={accountButtonRef} className={["account-trigger", accountOpen && "active", showUserInitial && "is-initial"].filter(Boolean).join(" ")} type="button" onClick={() => setAccountOpen((open) => !open)} aria-label={signedIn ? "Open account menu" : "Sign in or open account menu"} aria-expanded={accountOpen} aria-controls="account-navigation" title={signedIn ? profile?.name || "Your account" : "Sign in"}>
+              {signedIn && profile?.photo ? <img src={profile.photo} alt="" decoding="async" /> : showUserInitial ? <span className="account-initial" aria-hidden="true">{userInitial}</span> : <UserRound size={18} />}
             </button>
             {accountOpen && <nav id="account-navigation" className="account-popover" aria-label="Account navigation">
               <div className="account-popover-heading">
-                <span className="account-avatar-small">{signedIn && profile?.photo ? <img src={profile.photo} alt="" decoding="async" /> : <UserRound size={17} />}</span>
+                <span className={showUserInitial ? "account-avatar-small is-initial" : "account-avatar-small"}>{signedIn && profile?.photo ? <img src={profile.photo} alt="" decoding="async" /> : showUserInitial ? <span className="account-initial" aria-hidden="true">{userInitial}</span> : <UserRound size={17} />}</span>
                 <span><strong>{signedIn ? profile?.name || "Your account" : "Welcome to Movzen"}</strong><small>{signedIn ? (authUser?.isAdmin ? "Admin · Read & tiers" : profile?.email || "Your movie night, your way") : "Guest account"}</small></span>
               </div>
               <div className="account-popover-links">
@@ -224,7 +236,7 @@ export default function Navbar() {
               {signedIn && <button className="account-logout" type="button" onClick={handleSignOut}><LogOut size={15} />Log out</button>}
             </nav>}
           </div>
-          <button className="mobile-menu-toggle" type="button" onClick={() => setMobileOpen((open) => !open)} aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={mobileOpen} aria-controls="mobile-navigation">
+          <button ref={mobileToggleRef} className="mobile-menu-toggle" type="button" onClick={() => setMobileOpen((open) => !open)} aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={mobileOpen} aria-controls="mobile-navigation">
             {mobileOpen ? <X size={21} /> : <Menu size={21} />}
           </button>
         </div>

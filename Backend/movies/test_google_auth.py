@@ -375,3 +375,81 @@ class GoogleAuthEdgeCaseTests(TestCase):
             limited = self._post_google({"credential": "bad-tok"})
         self.assertEqual(limited.status_code, 429)
         self.assertTrue(limited.get("Retry-After"))
+
+    @override_settings(GOOGLE_CLIENT_ID=TEST_GOOGLE_CLIENT_ID)
+    def test_access_token_login_verifies_tokeninfo_and_userinfo(self):
+        def fake_json_request(url, *, data=None, headers=None):
+            if "tokeninfo" in url:
+                self.assertIn(b"access_token=ya29.valid", data)
+                return {
+                    "aud": TEST_GOOGLE_CLIENT_ID,
+                    "azp": TEST_GOOGLE_CLIENT_ID,
+                    "expires_in": "3599",
+                    "scope": "openid email https://www.googleapis.com/auth/userinfo.profile",
+                    "sub": "sub-oauth-1",
+                    "email": "oauth@example.com",
+                }
+            self.assertEqual(headers.get("Authorization"), "Bearer ya29.valid")
+            return _claims(sub="sub-oauth-1", email="oauth@example.com", name="OAuth Viewer")
+
+        with patch("movies.auth_views._google_json_request", side_effect=fake_json_request):
+            res = self._post_google({"access_token": "ya29.valid"})
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body["authenticated"])
+        self.assertEqual(body["user"]["name"], "OAuth Viewer")
+        self.assertEqual(body["user"]["email"], "oauth@example.com")
+
+    @override_settings(GOOGLE_CLIENT_ID=TEST_GOOGLE_CLIENT_ID)
+    def test_access_token_rejects_bad_audience_expiry_scope_and_mismatch(self):
+        cases = [
+            (
+                "wrong aud",
+                {"aud": "other.apps.googleusercontent.com", "expires_in": "3599", "scope": "email"},
+                _claims(),
+            ),
+            (
+                "wrong azp",
+                {"aud": TEST_GOOGLE_CLIENT_ID, "azp": "other.apps.googleusercontent.com", "expires_in": "3599", "scope": "email"},
+                _claims(),
+            ),
+            (
+                "expired",
+                {"aud": TEST_GOOGLE_CLIENT_ID, "expires_in": "0", "scope": "email"},
+                _claims(),
+            ),
+            (
+                "missing email scope",
+                {"aud": TEST_GOOGLE_CLIENT_ID, "expires_in": "3599", "scope": "openid profile"},
+                _claims(),
+            ),
+            (
+                "mismatched sub",
+                {"aud": TEST_GOOGLE_CLIENT_ID, "expires_in": "3599", "scope": "email", "sub": "sub-a"},
+                _claims(sub="sub-b"),
+            ),
+            (
+                "mismatched email",
+                {"aud": TEST_GOOGLE_CLIENT_ID, "expires_in": "3599", "scope": "email", "email": "a@example.com"},
+                _claims(email="b@example.com"),
+            ),
+            (
+                "unverified email",
+                {"aud": TEST_GOOGLE_CLIENT_ID, "expires_in": "3599", "scope": "email"},
+                _claims(email_verified=False),
+            ),
+        ]
+        for label, info, userinfo in cases:
+            with self.subTest(label=label):
+                def fake_json_request(url, **_kwargs):
+                    return info if "tokeninfo" in url else userinfo
+
+                with patch("movies.auth_views._google_json_request", side_effect=fake_json_request):
+                    res = self._post_google({"access_token": "ya29.check"})
+                self.assertEqual(res.status_code, 401)
+
+    @override_settings(GOOGLE_CLIENT_ID=TEST_GOOGLE_CLIENT_ID)
+    def test_access_token_service_outage_returns_503(self):
+        with patch("movies.auth_views._google_json_request", side_effect=RuntimeError("down")):
+            res = self._post_google({"access_token": "ya29.outage"})
+        self.assertEqual(res.status_code, 503)

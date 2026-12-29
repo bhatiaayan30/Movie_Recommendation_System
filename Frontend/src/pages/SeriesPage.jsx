@@ -31,8 +31,10 @@ export default function SeriesPage() {
   const [params, setParams] = useSearchParams();
   const paramsRef = useRef(params);
   paramsRef.current = params;
-  const [page, setPage] = useState(1);
+  const rawPage = params.get("page");
+  const page = /^\d+$/.test(rawPage || "") && Number(rawPage) >= 1 ? Number(rawPage) : 1;
   const [settledQuery, setSettledQuery] = useState(params.get("query") || "");
+  const tabRefs = useRef([]);
   const view = params.get("view") || "popular";
   const query = params.get("query") || "";
   const genre = params.get("genre") || "";
@@ -63,7 +65,14 @@ export default function SeriesPage() {
   }, [query]);
   useEffect(() => { setRatingDraft(rating || "0"); }, [rating]);
   useEffect(() => { setRuntimeDraft(String(maximumRuntime)); }, [maximumRuntime]);
-  useEffect(() => { setPage(1); }, [view, query, genre, year, decade, language, status, rating, votes, runtime, maximumRuntimeParam, sort]);
+
+  const setPage = (nextPage) => {
+    const next = new URLSearchParams(paramsRef.current);
+    if (nextPage > 1) next.set("page", String(nextPage));
+    else next.delete("page");
+    paramsRef.current = next;
+    setParams(next);
+  };
 
   const updateParam = (key, value, replace = false) => {
     const nextValue = value || "";
@@ -71,32 +80,33 @@ export default function SeriesPage() {
     if ((next.get(key) || "") === nextValue) return;
     if (nextValue) next.set(key, nextValue);
     else next.delete(key);
+    next.delete("page");
     // Reset sort when switching collection tabs so stale sort values don't show in a disabled select.
     if (key === "view") next.delete("sort");
+    if (key === "year" && nextValue.length === 4) next.delete("decade");
+    if (key === "decade" && nextValue) next.delete("year");
     paramsRef.current = next;
     setParams(next, { replace: replace || key === "query" });
   };
-  const updateYear = (value) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set("year", value);
-    else next.delete("year");
-    next.delete("decade");
-    setParams(next);
-  };
-  const updateDecade = (value) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set("decade", value);
-    else next.delete("decade");
-    next.delete("year");
-    setParams(next);
+  const handleTabKeyDown = (event, index) => {
+    let nextIndex = index;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % views.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + views.length) % views.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = views.length - 1;
+    else return;
+    event.preventDefault();
+    const [nextView] = views[nextIndex];
+    updateParam("view", nextView);
+    tabRefs.current[nextIndex]?.focus();
   };
 
   const clearFilters = () => {
     const next = new URLSearchParams();
     if (view !== "popular") next.set("view", view);
     if (query) next.set("query", query);
+    paramsRef.current = next;
     setParams(next);
-    setPage(1);
   };
 
   const apiParams = new URLSearchParams({ view, page: String(page), sort });
@@ -131,7 +141,7 @@ export default function SeriesPage() {
 
     <section className="content-section series-catalog" aria-label="Browse TV series">
       <div className="series-view-tabs" role="tablist" aria-label="Series collections">
-        {views.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={view === value} className={view === value ? "series-view-tab active" : "series-view-tab"} onClick={() => updateParam("view", value)}>
+        {views.map(([value, label], index) => <button ref={(el) => { tabRefs.current[index] = el; }} key={value} id={`series-tab-${value}`} type="button" role="tab" aria-selected={view === value} aria-controls="series-results-panel" tabIndex={view === value ? 0 : -1} className={view === value ? "series-view-tab active" : "series-view-tab"} onClick={() => updateParam("view", value)} onKeyDown={(event) => handleTabKeyDown(event, index)}>
           {label}{view === value && feed.data?.total_results > 0 && <span>{Number(feed.data.total_results).toLocaleString()}</span>}
         </button>)}
       </div>
@@ -165,7 +175,7 @@ export default function SeriesPage() {
       </>}
       </aside>
 
-      <div className="series-results-content"><div className="series-results-heading"><div><p className="eyebrow">{view === "airing_today" ? "FRESH EPISODES" : view === "on_tv" ? "STORIES STILL UNFOLDING" : view === "top_rated" ? "COMMUNITY FAVORITES" : "THE SERIES SHELF"}</p><h2>{query ? `Results for “${query}”` : views.find(([value]) => value === view)?.[1] || "Popular series"}</h2></div><p>{Number(feed.data?.total_results || 0).toLocaleString()} titles</p></div>
+      <div id="series-results-panel" role="tabpanel" aria-labelledby={`series-tab-${view}`} className="series-results-content"><div className="series-results-heading"><div><p className="eyebrow">{view === "airing_today" ? "FRESH EPISODES" : view === "on_tv" ? "STORIES STILL UNFOLDING" : view === "top_rated" ? "COMMUNITY FAVORITES" : "THE SERIES SHELF"}</p><h2>{query ? `Results for “${query}”` : views.find(([value]) => value === view)?.[1] || "Popular series"}</h2></div><p>{Number(feed.data?.total_results || 0).toLocaleString()} titles</p></div>
 
       <p className="series-data-note">{feed.data?.__demo ? "Showing a small sample catalog. Current airing and on-TV collections need live TMDB data." : "Use decade and year filters to explore more series across different time periods."}</p>
       {feed.loading ? <LoadingGrid count={15} /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : results.length ? <><MovieGrid movies={results} mediaType="series" /><Pagination page={page} totalPages={feed.data?.total_pages} onChange={setPage} /></> : <EmptyState title="No series match this mix" copy="Try a different title or clear a filter to widen your search." />}
