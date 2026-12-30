@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { ArrowUpRight } from "lucide-react";
-import MovzenLogo from "./MovzenLogo";
+import { MovzenWordmark } from "./MovzenLogo";
 
 const EXPLORE_LINKS = [
   { to: "/", label: "Home" },
@@ -33,10 +33,7 @@ export default function Footer() {
       <div className="site-footer">
         <div className="footer-grid">
           <div className="footer-brand-col">
-            <Link className="brand" to="/" aria-label="Movzen home">
-              <MovzenLogo compact />
-              <span>movzen<span className="brand-period">.</span></span>
-            </Link>
+            <MovzenWordmark />
             <p className="footer-tagline">
               Your calm, ad-free space to discover films and series, organize watchlists, and find stories shaped by your taste.
             </p>

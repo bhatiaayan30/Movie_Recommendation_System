@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BookmarkPlus, Check, ChevronDown, Heart, Plus } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
@@ -11,12 +11,42 @@ export default function WatchlistAction({ movie, compact = false, onRemove }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const root = useRef(null);
+  const popup = useRef(null);
   const input = useRef(null);
   const last = watchlists.lists.find((list) => list.id === watchlists.lastListId) || watchlists.lists[0];
   const contains = (list) => list.movies.some((item) => String(item.id) === String(movie.id));
   const saved = contains(last);
   const disabled = !authReady || (signedIn && !activityReady);
   const title = movie.title || movie.name || "this film";
+
+  useLayoutEffect(() => {
+    const panel = popup.current;
+    if (!panel) return;
+    const viewport = window.visualViewport;
+    const position = () => {
+      const anchor = root.current.getBoundingClientRect();
+      const width = panel.offsetWidth;
+      const preferred = compact ? anchor.right - width : anchor.left;
+      const left = Math.max(12, Math.min(preferred, document.documentElement.clientWidth - width - 12));
+      panel.style.left = `${left - anchor.left}px`;
+
+      // Keep the creation form clear of the sticky header and the mobile keyboard.
+      const top = viewport?.offsetTop ?? 0;
+      const headerBottom = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+      const above = anchor.top - Math.max(top, headerBottom) - 16;
+      const below = top + (viewport?.height ?? window.innerHeight) - anchor.bottom - 16;
+      const flip = panel.scrollHeight > below && above > below;
+      panel.classList.toggle("opens-above", flip);
+      panel.style.setProperty("--available-height", `${Math.max(0, flip ? above : below)}px`);
+    };
+    position();
+    window.addEventListener("resize", position);
+    viewport?.addEventListener("resize", position);
+    return () => {
+      window.removeEventListener("resize", position);
+      viewport?.removeEventListener("resize", position);
+    };
+  }, [open, notice, compact, creating, error]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -65,8 +95,8 @@ export default function WatchlistAction({ movie, compact = false, onRemove }) {
       </button>
       {!onRemove && <button type="button" className={compact ? "watchlist-options-trigger" : "button button-glass watchlist-options-trigger"} disabled={disabled} onClick={() => { setOpen(!open); setCreating(false); setError(""); }} aria-label="Choose or create a watchlist" aria-expanded={open} title="Choose or create a watchlist"><ChevronDown size={16} />{!compact && "Lists"}</button>}
     </div>
-    {notice && <span className="watchlist-notice" role="status">{notice}</span>}
-    {open && <div className="watchlist-menu" aria-label="Choose a watchlist">
+    {notice && !open && <span ref={popup} className="watchlist-notice" role="status">{notice}</span>}
+    {open && <div ref={popup} className="watchlist-menu" aria-label="Choose a watchlist">
       <p>Save to watchlist</p>
       {watchlists.lists.map((list) => <button type="button" className="watchlist-menu-item" key={list.id} onClick={() => selectList(list)}><span>{list.name}</span>{contains(list) && <Check size={15} />}</button>)}
       {creating ? <form className="watchlist-create" onSubmit={create}>

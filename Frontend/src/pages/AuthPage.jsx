@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowLeft, ArrowRight, Clapperboard, Eye, EyeOff, LockKeyhole, Mail, Sparkles } from "lucide-react";
 import { signInWithEmail, signInWithGoogleAccessToken, signUpWithEmail } from "../api/auth";
-import MovzenLogo from "../components/MovzenLogo";
+import { MovzenWordmark } from "../components/MovzenLogo";
 import { useApp } from "../context/AppContext";
 import usePageMeta from "../hooks/usePageMeta";
 import {
@@ -167,7 +167,7 @@ export default function AuthPage({ mode = "signin" }) {
 
   return <main id="main-content" className="auth-page">
     <section className="auth-story-panel">
-      <Link className="brand auth-brand" to="/" aria-label="Movzen home"><MovzenLogo /><span>movzen<span className="brand-period">.</span></span></Link>
+      <MovzenWordmark className="auth-brand" />
       <div className="auth-story-copy"><span className="auth-story-icon"><Clapperboard size={20} /></span><p className="eyebrow">GOOD STORIES. YOUR KIND OF NIGHT.</p><p className="auth-story-heading">Pick up right<br /><em>where you left off.</em></p><p>Save the films you love, keep your watchlist close, and make every visit feel like yours.</p></div>
       <div className="auth-film-strip" aria-hidden="true"><span /><span /><span /><span /><span /><span /><span /><span /></div>
       <span className="auth-story-caption"><Sparkles size={13} /> Your next favorite is waiting.</span>
@@ -177,7 +177,7 @@ export default function AuthPage({ mode = "signin" }) {
       <Link className="auth-back-link" to="/"><ArrowLeft size={14} /> Back to Movzen</Link>
       <div className="auth-form-card">
         <div className="auth-mobile-top">
-          <div className="auth-mobile-brand"><Link className="brand" to="/"><MovzenLogo /><span>movzen<span className="brand-period">.</span></span></Link></div>
+          <div className="auth-mobile-brand"><MovzenWordmark /></div>
           <Link className="auth-mobile-back" to="/"><ArrowLeft size={14} /> Home</Link>
         </div>
         <p className="eyebrow">{isSignup ? "JOIN THE MOVZEN CLUB" : "GOOD TO SEE YOU AGAIN"}</p>

@@ -47,7 +47,6 @@ export default function HomePage() {
             </div>
             {feature && <div className="hero-credit"><span>FEATURED ON MOVZEN</span><strong>{feature.original_title || feature.title}</strong></div>}
             <a className="hero-scroll" href="#trending"><ArrowDown size={14} /> Scroll to explore</a>
-            <div className="hero-index"><span>01</span><i /><span>04</span></div>
           </section>
         )}
         <div id="trending"><MovieSection eyebrow="THE MOMENT" title="Trending this week" to="/discover" feed={trending} /></div>

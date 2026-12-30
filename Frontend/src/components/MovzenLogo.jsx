@@ -1,9 +1,31 @@
 import { useId } from "react";
+import { Link } from "react-router";
 
 const TICKET_OUTER_PATH =
   "M15.75 0.75H48.25A15 15 0 0 1 63.25 15.75V25.24A6.8 6.8 0 0 0 63.25 38.76V48.25A15 15 0 0 1 48.25 63.25H15.75A15 15 0 0 1 0.75 48.25V38.76A6.8 6.8 0 0 0 0.75 25.24V15.75A15 15 0 0 1 15.75 0.75Z";
 const TICKET_INNER_PATH =
   "M16.92 4.65H47.08A12.27 12.27 0 0 1 59.35 16.92V22.36A10.7 10.7 0 0 0 59.35 41.64V47.08A12.27 12.27 0 0 1 47.08 59.35H16.92A12.27 12.27 0 0 1 4.65 47.08V41.64A10.7 10.7 0 0 0 4.65 22.36V16.92A12.27 12.27 0 0 1 16.92 4.65Z";
+
+function LogoInitial({ stroke }) {
+  return (
+    <g stroke={stroke} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M16.4 41.2L17.8 22.8" strokeWidth="7.3" />
+      <path d="M47.6 41.2L46.2 22.8" strokeWidth="7.3" />
+      <path d="M18.0 22.8L32.0 36.2L46.0 22.8" strokeWidth="6.4" />
+    </g>
+  );
+}
+
+export function MovzenWordmark({ className = "", onClick }) {
+  return (
+    <Link className={`brand ${className}`.trim()} to="/" onClick={onClick} aria-label="Movzen home">
+      <svg className="brand-initial" viewBox="12 18 40 28" fill="none" aria-hidden="true">
+        <LogoInitial stroke="currentColor" />
+      </svg>
+      <span>ovzen</span>
+    </Link>
+  );
+}
 
 export default function MovzenLogo({ compact = false }) {
   const uid = useId().replace(/:/g, "");
@@ -42,11 +64,7 @@ export default function MovzenLogo({ compact = false }) {
           style={{ stroke: "var(--logo-accent, #8fb4ff)", strokeOpacity: "var(--logo-frame-op, 0.24)" }}
           strokeWidth="0.96"
         />
-        <g stroke={`url(#${inkId})`} strokeLinecap="round" strokeLinejoin="round">
-          <path d="M16.4 41.2L17.8 22.8" strokeWidth="7.3" />
-          <path d="M47.6 41.2L46.2 22.8" strokeWidth="7.3" />
-          <path d="M18.0 22.8L32.0 36.2L46.0 22.8" strokeWidth="6.4" />
-        </g>
+        <LogoInitial stroke={`url(#${inkId})`} />
         <path d={TICKET_OUTER_PATH} stroke={`url(#${rimId})`} strokeWidth="1.44" />
       </svg>
     </span>
