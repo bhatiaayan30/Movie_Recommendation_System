@@ -207,6 +207,26 @@ test("loadGoogleIdentityScript rejects and removes failed, empty, or timed-out s
   assert.equal(timeoutDom.wasRemoved(), true);
 });
 
+test("cross-origin sign-in uses the rotated response token for logout without reloading", async t => {
+  const auth = await import("../src/api/auth.js?rotation");
+  const previous = globalThis.document;
+  globalThis.document = { cookie: "" };
+  t.after(() => { globalThis.document = previous; });
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push([url, options.headers["X-CSRFToken"]]);
+    const token = url.endsWith("/session/") ? "guest" : "rotated";
+    return Response.json({ authenticated: url.endsWith("/login/") }, { headers: { "X-CSRFToken": token } });
+  });
+  await auth.signInWithEmail("viewer@example.test", "test-password");
+  await auth.signOutFromAccount();
+  assert.deepEqual(requests, [
+    ["/api/auth/session/", undefined],
+    ["/api/auth/login/", "guest"],
+    ["/api/auth/logout/", "rotated"],
+  ]);
+});
+
 test("signInWithGoogle retries once on non-JSON 403 CSRF failure and does not retry JSON 401/409/403", async () => {
   const prevFetch = globalThis.fetch;
   const prevDocument = globalThis.document;

@@ -17,6 +17,29 @@ class RootStatusTests(SimpleTestCase):
 
 
 class AccountAuthTests(TestCase):
+    @override_settings(GOOGLE_CLIENT_ID="movzen-test.apps.googleusercontent.com",
+                       CORS_ALLOWED_ORIGINS=["https://app.example.test"],
+                       CSRF_TRUSTED_ORIGINS=["https://app.example.test"])
+    def test_cross_origin_login_rotates_header_for_immediate_logout(self):
+        client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://app.example.test")
+        member = {"name": "Test Viewer", "email": "logout@example.test", "password": "Three-Films!831"}
+        claims = {"sub": "verified-123", "email": "google-logout@example.test",
+                  "name": "Test Member", "email_verified": True}
+        for route, payload, expected in (("signup", member, 201), ("login", member, 200),
+                                         ("google", {"access_token": "fixture"}, 200)):
+            with self.subTest(route=route), patch("movies.auth_views._verify_google_access_token", return_value=claims):
+                # A separate frontend origin can only read the exposed response header.
+                before = client.get("/api/auth/session/")["X-CSRFToken"]
+                response = client.post(f"/api/auth/{route}/", payload, content_type="application/json",
+                                       HTTP_X_CSRFTOKEN=before)
+                self.assertEqual(response.status_code, expected)
+                self.assertIn("x-csrftoken", response["Access-Control-Expose-Headers"].lower())
+                self.assertEqual(client.post("/api/auth/logout/", HTTP_X_CSRFTOKEN=before).status_code, 403)
+                fresh = response.get("X-CSRFToken")
+                self.assertTrue(fresh)
+                self.assertEqual(client.post("/api/auth/logout/", HTTP_X_CSRFTOKEN=fresh).status_code, 200)
+                self.assertFalse(client.get("/api/auth/session/").json()["authenticated"])
+
     def test_email_signup_creates_session_and_session_endpoint_reports_user(self):
         response = self.client.post(
             "/api/auth/signup/",

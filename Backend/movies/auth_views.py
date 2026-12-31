@@ -126,6 +126,14 @@ def _is_valid_phone(phone):
     return bool(PHONE_PATTERN.fullmatch(phone)) and sum(ch.isdigit() for ch in phone) >= 7
 
 
+def _login_response(request, user, *, status=200):
+    login(request, user)
+    response = JsonResponse({"authenticated": True, "user": _user_data(user)}, status=status)
+    # Login rotates the cookie. A frontend on a separate origin needs the new masked token.
+    response["X-CSRFToken"] = get_token(request)
+    return response
+
+
 @never_cache
 @require_GET
 @ensure_csrf_cookie
@@ -245,8 +253,7 @@ def signup(request):
         )
     except IntegrityError:
         return JsonResponse({"detail": "An account already exists for this email. Sign in instead."}, status=409)
-    login(request, user)
-    return JsonResponse({"authenticated": True, "user": _user_data(user)}, status=201)
+    return _login_response(request, user, status=201)
 
 
 @never_cache
@@ -263,8 +270,7 @@ def email_login(request):
     user = authenticate(request, username=email.lower(), password=password)
     if user is None:
         return JsonResponse({"detail": "Email or password is incorrect."}, status=401)
-    login(request, user)
-    return JsonResponse({"authenticated": True, "user": _user_data(user)})
+    return _login_response(request, user)
 
 
 @never_cache
@@ -395,8 +401,7 @@ def google_login(request):
             defaults={"role": AccountRole.ADMIN, "email_verified": True},
         )
     user.backend = "django.contrib.auth.backends.ModelBackend"
-    login(request, user)
-    return JsonResponse({"authenticated": True, "user": _user_data(user)})
+    return _login_response(request, user)
 
 
 @never_cache
