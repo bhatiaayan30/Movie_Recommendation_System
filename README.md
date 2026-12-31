@@ -6,7 +6,7 @@ Choose a film, save it to a list and see how your ratings change the next set of
 
 ![Movzen home with a featured movie, navigation and watchlist controls](Docs/Screenshots/desktop-home.png)
 
-**v1.0.0 release candidate** · The public demo currently runs an earlier build. The [verification record](Docs/TESTING.md) distinguishes hosted and local results. The [release checklist](Docs/RELEASE.md) tracks the database migration, model delivery and final deployment.
+**v1.0.0 · 31 December 2026** · [Changes](CHANGELOG.md) · [Live API readiness](https://movierecommendationsystem-backend-lake.vercel.app/ready/) · [Verification record](Docs/TESTING.md) · [Deployment and rollback](Docs/RELEASE.md)
 
 ## Try it in two minutes
 
@@ -34,7 +34,7 @@ Choose a film, save it to a list and see how your ratings change the next set of
 
 - **750,512 ratings** from **5,000 MovieLens users** in the bounded training run. The catalog contained **27,278 movies**, including **26,991** with usable TMDB mappings.
 - **0.1686 NDCG@10** for established profiles in a chronological offline evaluation. The evaluation used **207 users across four history conditions**. [Method, baselines and limitations](Docs/ML_MODEL.md)
-- **165 automated tests** across React, Django and Python, plus **eight Chromium layout checks**. [Commands and browser evidence](Docs/TESTING.md)
+- **167 automated tests** across React, Django and Python, plus **eight Chromium layout checks**. [Commands and browser evidence](Docs/TESTING.md)
 
 ## How it works
 

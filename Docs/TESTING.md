@@ -2,14 +2,14 @@
 
 [Release checklist](RELEASE.md) · [Fix history](ISSUE_HISTORY.md) · [Workflow](../.github/workflows/verify.yml)
 
-## Candidate results · 31 December 2026
+## Release results · 31 December 2026
 
-The tested working tree is based on `b5b23dc`. The candidate includes uncommitted changes. Record the final commit and hosted deployment when publishing.
+The first [hosted run](https://github.com/bhatiaayan30/Movzen/actions/runs/52905287029) verified candidate `a53f58a`. Two additional regressions in `8b246ed` cover the CSRF token rotation bug found at cutover. The totals below include both.
 
 | Check | Outcome | Coverage |
 |---|---|---|
-| [Frontend](../Frontend/tests/) | 54 passed | Mounted components, guest storage, account saves, search, validation and fallback data |
-| [Django](../Backend/movies/) | 92 passed on each database topology | Sessions, authorization, conflict handling, watchlists, filters, recommendations and health checks |
+| [Frontend](../Frontend/tests/) | 55 passed | Mounted components, guest storage, account saves, search, validation and fallback data |
+| [Django](../Backend/movies/) | 93 passed on a replica set | Sessions, authorization, conflict handling, watchlists, filters, recommendations and health checks |
 | [ML](../ML/tests/) | 15 passed | Fitting, ranking, model validation and training CLI |
 | [Independent Python regressions](../Tests/) | 4 passed | Recommender behavior outside Django |
 | [Chromium layout](../Frontend/e2e/poster-layout.mjs) | 8 passed | Movie and series details at 320, 390, 700 and 1440 px with loaded posters |
@@ -17,9 +17,9 @@ The tested working tree is based on `b5b23dc`. The candidate includes uncommitte
 | Database and service | Passed | No missing migrations. Migrated fresh standalone and replica-set databases through 0006. Deployment checks and isolated backend scorer passed. |
 | [Model evaluation](ML_MODEL.md) | Reproduced | 828 held-out user and history combinations |
 
-**165 distinct automated tests plus eight browser layout checks.** The second database run exercises the same 92 tests. The browser check reproduced a mobile poster overlapping metadata before the CSS fix and passed afterward.
+**167 distinct automated tests plus eight browser layout checks.** The earlier candidate passed its 92 Django tests on both standalone and replica-set configurations. The browser check reproduced a mobile poster overlapping metadata before the CSS fix and passed afterward.
 
-Tested on Windows with Python 3.12, MongoDB 9.0.4, Node.js 26.13.0, Vite 8.4.2 and Chromium 159.0.8154.6. CI uses Linux and MongoDB 8.0. Hosted CI, physical phones and Safari remain unverified. Touch emulation exercises responsive behavior in Chromium.
+Tested on Windows with Python 3.12, MongoDB 9.0.4, Node.js 26.13.0, Vite 8.4.2 and Chromium 159.0.8154.6. CI uses Linux and MongoDB 8.0. Physical phones and Safari remain unverified. Touch emulation exercises responsive behavior in Chromium.
 
 ## Run the suite safely
 
@@ -85,14 +85,20 @@ Local production frontend bundle, local Django server, isolated replica set at m
 
 A synthetic desktop account imported the guest data, rated Interstellar and received 20 recommendations excluding both Inception and Interstellar. After logout and another login, saved activity persisted. The readiness endpoint initially returned 503 during cold start and then 200 with database, model and catalog ready. Google account consent was exercised on the public site only.
 
-## Public demo verification · 31 December 2026
+## Production verification
 
-| Target | Evidence | Scope |
-|---|---|---|
-| TMDB | Direct requests for trending movies, movie 27205, series 1396 and Inception search returned 200. Hosted search returned 13 movies for Inception and 6 series for Arcane. | Live snapshot. Catalog counts can change. |
-| [Hosted frontend](https://movzen1.vercel.app) | Guest search, details, save, watched, reload, TV, Discover and Home passed in desktop and mobile Chromium. | Guest state stayed in the browser. |
-| [Google login](https://movzen1.vercel.app/signin) | The project owner confirmed sign-in, persistence on reload and sign-out. | Manual check on the current hosted build. |
-| Production MongoDB | Owner confirmed the configured database. Read-only ping, replica-set metadata, unique indexes and migration ledger verified through movies 0005. | No production data migration or test writes. Migration 0006 remains pending. |
-| [Hosted API](https://movierecommendationsystem-backend-lake.vercel.app/) | Root and guest session returned 200, CSRF header present. Anonymous recommendations returned 401. Similar movies used the TMDB fallback. [Readiness](https://movierecommendationsystem-backend-lake.vercel.app/ready/) returned 404. | Earlier deployment. Hosted personalized ranking and the candidate rollout still need verification. |
+**31 December 2026** · [Movzen](https://movzen1.vercel.app) · [Django API](https://movierecommendationsystem-backend-lake.vercel.app/) · [Readiness](https://movierecommendationsystem-backend-lake.vercel.app/ready/)
 
-The existing demo passed those smoke tests. Repeat the [release gates](RELEASE.md) on the deployed candidate before assigning the stable tag.
+| Target | Observed result |
+|---|---|
+| Database | Verified the production replica set. Applied movies 0006, preserved the watchlist indexes and verified an empty migration plan afterward. |
+| Catalog | Movie search returned Inception and TV search returned Arcane. Genre 10765 returned 30 shows in the browser. Counts can change. |
+| API | Cold-start readiness initially reported timeouts. On retry the database, model and catalog were ready with HTTP 200. Similar movies returned five results with source `movzen-content-model`. |
+| Access controls | Guest session and CORS checks passed with the exposed CSRF header. Anonymous access to personalized recommendations returned 401. |
+| Guest journey | Desktop and touch-emulated mobile completed search, details, save, watched, reload, TV filters, missing route, Discover and Home. Loaded posters cleared the metadata. |
+| Google sign-in | The owner manually confirmed sign-in, persistence on reload and sign-out after the initial cutover. The subsequent token fix covers Google login with a mocked provider and enforced CSRF. |
+| Member journey | A synthetic member imported guest data, rated Interstellar, received 20 recommendations excluding Inception and Interstellar, signed out, signed in again and recovered the activity. Immediate logout without reloading succeeded on the corrected API. Test records were removed and cleanup verified. |
+
+### Why the final check caught MOV-041
+
+The local development proxy serves the browser and API on the same origin. On the live site, the frontend cannot read the API cookie directly. After login, the browser needed the new masked CSRF token in the response header. On the initial deployment a second login followed by immediate sign-out returned 403. A page reload concealed the defect by fetching a fresh session. All three login paths now issue the header. The [regression](../Backend/movies/tests.py) also confirms that the old token remains invalid.

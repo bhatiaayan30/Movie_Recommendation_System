@@ -21,7 +21,7 @@ All catalog operations use GET. Page numbers start at 1. Composite feeds return 
 
 ## Authentication
 
-Call `GET auth/session/` first. Include credentials and send the current CSRF token as `X-CSRFToken` on writes with JSON bodies. The [client](../Frontend/src/api/auth.js) reads the exposed response header or cookie. A guest receives an unauthenticated result with a null user. A service error does not establish a guest session.
+Call `GET auth/session/` first. Include credentials and send the current CSRF token as `X-CSRFToken` on writes with JSON bodies. The [client](../Frontend/src/api/auth.js) reads the exposed response header or cookie. Signup, email login and Google login rotate the CSRF cookie. Replace the cached token with the new response header immediately, even if the page stays mounted. A guest receives an unauthenticated result with a null user. A service error does not establish a guest session.
 
 | Method | Path | Body or result |
 |---|---|---|

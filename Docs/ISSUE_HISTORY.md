@@ -2,7 +2,7 @@
 
 [Release notes](../CHANGELOG.md) · [Test evidence](TESTING.md) · [Architecture](ARCHITECTURE.md)
 
-The IDs below stay with a fix across releases. Dates use the project’s local calendar. The first 20 entries follow the production review of commit `b5b23dc`. The next nine correspond to its UX recommendations A–I. Later entries track follow-up findings. All are **fixed in the local v1.0.0 candidate**. The public demo still runs an earlier build. A test reference names the file or behavior that would expose a regression.
+The IDs below stay with a fix across releases. Dates use the project’s local calendar. The first 20 entries follow the production review of commit `b5b23dc`. The next nine correspond to its UX recommendations A–I. Later entries track follow-up findings. MOV-001 through MOV-041 were fixed for **v1.0.0**. A test reference names the file or behavior that would expose a regression.
 
 ## 30 December review · fixes verified 31 December 2026
 
@@ -32,7 +32,7 @@ The IDs below stay with a fix across releases. Dates use the project’s local c
 | MOV-015 | A malformed model could replace a working scorer. | Check mappings, integer IDs, matrix shapes, finite values, catalog columns and weights before caching. Publish trained files by atomic replacement. | Bad-artifact cache case and [model validation tests](../ML/tests/test_recommender.py). |
 | MOV-016 | Admin counts fetched missing profiles repeatedly. | Aggregate tier totals, retain the distinction between unloaded and absent profiles and reuse overview data on page changes. | SyncTests checks profile lookup behavior with missing rows. |
 | MOV-017 | Serving and evaluation applied different diversity settings. | Use the artifact policy, remove the browser override and keep pure popularity order for unfiltered cold starts. | [Model tests](../ML/tests/test_recommender.py), recommendation request assertions and [temporal replay](ML_MODEL.md). |
-| MOV-018 | Local configuration, two lockfiles and an incomplete deployment check hid clean-install errors. | Standardize on npm, ship example settings, mount React components in tests and run migrations, scoring, tests and build in [CI](../.github/workflows/verify.yml). | Clean install and local release checks. Hosted CI still needs a run on the candidate. |
+| MOV-018 | Local configuration, two lockfiles and an incomplete deployment check hid clean-install errors. | Standardize on npm, ship example settings, mount React components in tests and run migrations, scoring, tests and build in [CI](../.github/workflows/verify.yml). | Clean install and local release checks. [Hosted CI passed](https://github.com/bhatiaayan30/Movzen/actions/runs/52905287029) on the candidate. |
 | MOV-019 | The API root could return success while ranking or catalog access was unavailable. | Add separate cached readiness probes, time limits and status transitions. | CatalogTests verifies recovery. A local cold model timed out and subsequently reported ready. |
 | MOV-020 | Custom panel and page colors could make text unreadable. | Choose separate normal and muted text colors on each surface. | [Contrast tests](../Frontend/tests/release.test.js) require at least 4.5 to 1 on the tested surfaces. |
 
@@ -67,6 +67,7 @@ The IDs below stay with a fix across releases. Dates use the project’s local c
 | MOV-038 | Guest billing still referred to a current account and the badge wrapped. | Use guest-specific copy and keep the badge together. Rechecked at 320 px. |
 | MOV-039 | TV range controls left excessive vertical gaps and narrow genre links crowded their labels. | Limit range-control growth and simplify the narrow genre grid. Inspected desktop filters and mobile Discover. |
 | MOV-040 | With posters loaded, the absolute-positioned film artwork obscured the year and runtime. | Give the poster a dedicated mobile grid column and put metadata below the header. The [Chromium regression](../Frontend/e2e/poster-layout.mjs) checks both movie and series layouts at four widths. |
+| MOV-041 | After sign-in without a page reload, the next authenticated write could fail with 403. Django rotated the CSRF cookie but a separate frontend origin retained the pre-login header. | Return the new masked token from signup and both login paths. [Django tests](../Backend/movies/tests.py) reject the old token and allow immediate logout with the new header. [Frontend regression](../Frontend/tests/googleAuth.test.js) reuses it without reloading. |
 
 ## Earlier fixes found in repository history
 
@@ -101,7 +102,7 @@ The original technical audit used **MOVZEN-001 through MOVZEN-028**. This index 
 |---|---|
 | MOVZEN-001 | Unverified identity linking and admin claims. AUTH-01 and AUTH-05 cover ownership checks and active grants. |
 | MOVZEN-002 | Cookie overrides. AUTH-02 preserves cross-site settings and exposes the CSRF header. |
-| MOVZEN-003 | Merge conflicts. The release check found no unmerged index entries. The candidate files still need a release commit. |
+| MOVZEN-003 | Merge conflicts. The release check found no unmerged index entries. The reviewed candidate was committed as `a53f58a`. |
 | MOVZEN-004 | Production defaults. [Django settings](../Backend/config/settings.py) reject missing or weak production keys. [Deployment checks](../Tests/check_release.py) exercise secure cookies, HTTPS and response headers. |
 | MOVZEN-005 | Repeated login requests. AUTH-03 covers throttling with a controlled clock. |
 | MOVZEN-006 | Recommendation cards. DATA-01 and MOV-014 normalize titles and bound artwork requests. Placeholders remain possible. |

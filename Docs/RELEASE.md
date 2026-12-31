@@ -1,22 +1,36 @@
-# Movzen v1.0.0 release checklist
+# Movzen v1.0.0 · deployment record
 
-**Status on 31 December 2026** — Candidate verified locally. The [public demo](https://movzen1.vercel.app) runs an earlier build. The production database is at movies 0005. No stable tag has been assigned.
+[Live demo](https://movzen1.vercel.app) · [Readiness](https://movierecommendationsystem-backend-lake.vercel.app/ready/) · [Verification](TESTING.md) · [Release notes](RELEASE_NOTES.md)
 
-| Gate | Evidence |
-|---|---|
-| Local code, migrations and UX | Complete. [165 tests, eight layout checks, live catalog journeys and production build](TESTING.md). |
-| Local model | Complete. [Chronological evaluation](ML_MODEL.md), private artifact with checksum and runtime versions, and signed-in recommendations against an isolated database. |
-| Existing deployment | Live TMDB, guest journeys, owner-tested Google login and read-only production database checks passed. Hosted readiness returned 404. |
-| Release revision | Pending. Commit the reviewed changes, run [CI](../.github/workflows/verify.yml) on the exact revision and deploy both services from that revision. |
-| Production upgrade | Pending. Deliver the trained model, back up MongoDB, apply [0006](../Backend/mongo_migrations/movies/0006_watchlist_revision.py) and verify the new deployment. |
+## 31 December 2026
 
-## 1. Prepare one release revision
+- The frontend and Django API are separate Vercel projects. Their production roots are `Frontend` and `Backend`.
+- The initial cutover used [a53f58a](https://github.com/bhatiaayan30/Movzen/commit/a53f58ac5833532694ce0182a3939708e83a5b2a). [8b246ed](https://github.com/bhatiaayan30/Movzen/commit/8b246edf3a242e81c1f006e6cb5b595cc97a1e1c) fixed the cross-origin sign-out failure discovered in production. The frontend change in that revision was a regression test.
+- Production MongoDB was upgraded from movies 0005 to [0006](../Backend/mongo_migrations/movies/0006_watchlist_revision.py). The affected collection contained zero documents. Its options, indexes and migration records were backed up privately and checked on an isolated replica set. The two indexes remained intact after migration.
+- The API uses a private, separately packaged version 3 model. The public source tree contains the trainer and scorer. Model checksum and runtime versions are kept alongside the artifact.
 
-- [ ] Review `git status --short` and `git diff --check`. Include new source, tests, environment examples, migration, workflow, docs and screenshots. Exclude credentials, local environments, datasets and generated artifacts. Confirm the npm lockfile matches the frontend.
-- [x] Rehearse [fresh installation and a 0005 upgrade](TESTING.md#upgrade-rehearsal) on disposable databases. Verify legacy and compact list reads, replay and conflict handling.
-- [x] Train a private [version 3 model](ML_MODEL.md#reproduce-and-serve). Record its checksum and runtime versions in the accompanying manifest.
-- [ ] Deliver the artifact separately to the backend. Check its checksum against the manifest and confirm it loads within the host's storage, memory and startup limits.
-- [ ] Record both previous deployment IDs. Keep a restorable database backup and the prior model. Confirm the rollback procedure in staging.
+## Deploying a later fix
+
+1. Review the [issue journal](ISSUE_HISTORY.md), reproduce the bug and add a regression. Run the [local checks](TESTING.md#run-the-suite-safely) and verify [CI](../.github/workflows/verify.yml) on the release revision.
+2. Record the current deployment IDs. Confirm the target database, take a restorable backup of affected data and rehearse any migration on an isolated copy. Inspect `python Backend/manage.py migrate --plan`. Only apply the reviewed migrations in a secured deployment environment. Pause affected writers during incompatible upgrades.
+3. The frontend follows `main`. The [backend configuration](../Backend/vercel.json) excludes `main` from automatic Git deployments because those builds lack the private model. Preview builds remain enabled. Use the manual API packaging steps below to keep recommendations available.
+4. Stage and promote the API first, followed by any dependent UI change. Check public readiness after warm-up. Require the database, catalog and model to be ready. Repeat [the production journeys](TESTING.md#production-verification) and clean up synthetic accounts.
+5. Date the changelog and record the issue IDs and test results. Keep published tags fixed. For a later patch use the next version and prepare new notes. The [workflow](../.github/workflows/verify.yml) publishes only the verified `v1.0.0` tag.
+
+### API packaging
+
+Start with an empty staging directory **outside the repository** and an authorized Vercel CLI session. Export only the committed backend with `git archive`, retaining its `Backend/` directory. Verify the trusted [model](ML_MODEL.md#reproduce-and-serve) against its private checksum, then copy it to `Backend/movzen_hybrid_v3.joblib` in that staging directory. Exclude private environment files, credentials, CSVs and local environments. Vercel supplies production settings.
+
+From the staging root, target the existing API project and team using their names or IDs. The shell variables name the project, team and full Git revision.
+
+```sh
+vercel deploy --project "$API_PROJECT" --scope "$TEAM" --prod --skip-domain \
+  --env MOVZEN_MODEL_PATH=movzen_hybrid_v3.joblib \
+  --env MOVZEN_REQUIRE_CATALOG=true --env MOVZEN_REQUIRE_RECOMMENDATIONS=true \
+  --env MOVZEN_PREWARM_MODEL=true --meta movzenRevision="$REVISION"
+```
+
+Check the deployment in an authenticated browser. Promote its verified ID with `vercel promote "$DEPLOYMENT_ID" --scope "$TEAM"`. The production readiness URL can return a temporary 503 during cold start. Investigate persistent failures before continuing.
 
 ### Deployment settings
 
@@ -27,39 +41,6 @@
 | Model and cache | Point `MOVZEN_MODEL_PATH` at the deployed file. Set `MOVZEN_REQUIRE_RECOMMENDATIONS=true` and `MOVZEN_REQUIRE_CATALOG=true`. Configure `REDIS_URL` for shared cache and pagination across workers. |
 | UI · [Frontend](../Frontend/) | Use `npm ci` and `npm run build`, serve `dist`. Set `VITE_API_BASE_URL` to the HTTPS API URL ending in `/api`, `VITE_GOOGLE_CLIENT_ID` to the same public client ID and `VITE_SITE_URL` to the site origin before building. |
 
-## 2. Upgrade the deployment
+## Rollback
 
-- [ ] Schedule a coordinated cutover. Pause writes and drain old clients and API instances. Verify the backup and the exact database target. The local launcher runs migrations automatically and must stay away from production.
-- [ ] From the authorized deployment environment, inspect `python Backend/manage.py showmigrations movies` and `python Backend/manage.py migrate --plan`. Review every pending operation before applying `python Backend/manage.py migrate --noinput`. Confirm movies 0006 is applied.
-- [ ] Deploy the API and client together. Check the API root, then [readiness](https://movierecommendationsystem-backend-lake.vercel.app/ready/) after warm-up. Require HTTP 200 with **database**, **catalog** and **model** all ready. Investigate a persistent 503 or any disabled dependency.
-- [ ] Allow a release test account through first. Repeat [the browser journeys](TESTING.md#browser-verification) on desktop and mobile. Verify Google sign-in, reload, logout, login again, a pre-existing watchlist, a new list edit, watch history and a rating. Confirm **For you** returns picks that exclude those films. A working similar-movies fallback alone does not verify the model.
-- [ ] Restore general traffic after the checks pass. Monitor errors, failed saves and cold-start readiness. Record the deployment links, commit, migration, test results and date in [the verification record](TESTING.md).
-
-### If a check fails
-
-Keep writes paused. Before any compact-list writes, restore the previous client, API and model together after confirming schema compatibility. After conversion, the earlier API cannot safely read the compact lists. Preserve a fresh snapshot, reconcile changes made since backup and use a tested conversion or coordinated restore before reverting. Reversing migration 0006 alone can discard the shared catalog and revisions.
-
-## 3. Publish once
-
-- [ ] Update the [README](../README.md), [changelog](../CHANGELOG.md), [demo guide](DEMO.md) and this status with the actual release date and verified deployment. Move the candidate notes under `v1.0.0` and retain an empty Unreleased heading for future fixes.
-- [ ] Verify CI and deployment on the final release commit, including any documentation updates. Compare the full revision with `git rev-parse HEAD` and confirm that the working tree is clean and `v1.0.0` is unused.
-- [ ] From that verified commit, create and push one annotated tag, then publish [a GitHub release](https://github.com/bhatiaayan30/Movzen/releases) using the short draft below. Keep the tag fixed. Use `v1.0.1` only if a subsequent fix is shipped.
-
-```sh
-git tag -a v1.0.0 -m "Movzen v1.0.0 — first stable portfolio release"
-git push origin refs/tags/v1.0.0
-```
-
-### Draft for GitHub Releases
-
-**Movzen v1.0.0 — Movie discovery and personalized recommendations**
-
-Explore movies and TV, keep a watchlist across sessions and get movie recommendations based on ratings and genre preferences. The first stable release combines a React frontend, Django API, MongoDB and an offline MovieLens model.
-
-- Guest lists and history, Google sign-in, decimal ratings and conflict-aware account sync.
-- A hybrid ranker evaluated on 828 historical user scenarios.
-- 165 automated tests across the project and eight dedicated Chromium layout checks for movie and TV details.
-
-[Demo](https://movzen1.vercel.app) · [Changes](https://github.com/bhatiaayan30/Movzen/blob/v1.0.0/CHANGELOG.md) · [Setup](https://github.com/bhatiaayan30/Movzen/tree/v1.0.0#run-locally)
-
-Self-hosting requires MongoDB and a separately trained model for personalized picks. Billing remains a preview.
+Keep writes paused during recovery. For a code-only change, return to the previous compatible API and client deployments and rerun readiness and account checks. After compact watchlist writes, preserve a fresh snapshot and reconcile changes before reverting to any older code that expects expanded lists. Reversing migration 0006 alone can discard the shared catalog and revisions.

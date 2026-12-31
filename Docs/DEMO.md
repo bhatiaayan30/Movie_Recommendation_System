@@ -2,7 +2,7 @@
 
 [Live demo](https://movzen1.vercel.app) · [Setup](../README.md#run-locally) · [Architecture](ARCHITECTURE.md) · [Evidence](TESTING.md)
 
-**Before the interview** — Open a clean guest window, a disposable local account and the [model results](ML_MODEL.md). For the complete walkthrough, use the local candidate with a trained model. Check that [local readiness](http://127.0.0.1:8000/ready/) shows all three features ready. The public site still runs an earlier build.
+**Before the interview** — Open a clean guest window, a disposable local account and the [model results](ML_MODEL.md). Check [live readiness](https://movierecommendationsystem-backend-lake.vercel.app/ready/) for three ready features. For a repeatable account demo use a local instance with a trained model and a disposable account.
 
 ## Walkthrough
 
@@ -31,4 +31,4 @@ If the catalog is unavailable, use the labeled sample feed or the [desktop](Scre
 
 - Built Movzen with React, Django and MongoDB, supporting movie and TV discovery, Google sign-in and revision-controlled watchlists.
 - Trained a hybrid recommender on 750,512 MovieLens ratings and evaluated 828 history scenarios, achieving 0.1686 NDCG@10 for established profiles versus 0.1025 for popularity.
-- Verified account synchronization and discovery with 165 automated tests and eight Chromium layout checks.
+- Verified account synchronization and discovery with 167 automated tests and eight Chromium layout checks.

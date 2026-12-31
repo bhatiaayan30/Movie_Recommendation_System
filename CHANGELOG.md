@@ -2,9 +2,11 @@
 
 Versions mark a tested frontend, API and database schema together. Model format versions are independent. See the [issue journal](Docs/ISSUE_HISTORY.md) for causes and regression evidence.
 
-## Unreleased · v1.0.0 candidate
+## Unreleased
 
-**Verified locally on 31 December 2026** against the working tree based on `b5b23dc`. The [release guide](Docs/RELEASE.md) lists the remaining production checks. No stable tag or release date has been assigned.
+## v1.0.0 · 31 December 2026
+
+[Live demo](https://movzen1.vercel.app) · [Verification](Docs/TESTING.md) · [Deployment guide](Docs/RELEASE.md)
 
 ### Included in the first portfolio release
 
@@ -12,7 +14,7 @@ Versions mark a tested frontend, API and database schema together. Model format 
 - Guest watchlists and history, optional Google sign-in, email accounts, decimal ratings and scoped administration.
 - A MovieLens hybrid recommender with genre preferences, exclusions and a reproducible chronological evaluation.
 
-### Fixed since the last public baseline
+### Fixed since the previous public build
 
 | Area | Changes | Journal |
 |---|---|---|
@@ -21,6 +23,7 @@ Versions mark a tested frontend, API and database schema together. Model format 
 | Quality and operations | Bound artwork waits, validate models, remove repeated admin queries, align ranking and evaluation, add release tests, readiness and surface contrast checks. | MOV-014–020 |
 | User experience | Keep region selection usable, improve phone guidance and keyboard navigation, clarify guest activity, counts, genre caps, TV searches, sample data and billing. | MOV-021–029 |
 | Follow-up verification | Preserve malformed guest data, correct sample genres, remove duplicate or contradictory messages, improve narrow layouts and prevent live posters covering metadata. | MOV-030–040 |
+| Production sign-in | Deliver the rotated CSRF token to the separate frontend origin so an immediate save or logout succeeds. | MOV-041 |
 
 ### Upgrade notes
 
