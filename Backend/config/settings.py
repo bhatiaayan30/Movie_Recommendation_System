@@ -143,3 +143,5 @@ MOVZEN_MODEL_PATH = Path(os.getenv("MOVZEN_MODEL_PATH", "").strip() or BASE_DIR.
 MOVZEN_HYDRATE_RECOMMENDATION_METADATA = os.getenv("MOVZEN_HYDRATE_RECOMMENDATION_METADATA", "true").lower() == "true"
 MOVZEN_PREWARM_MODEL = os.getenv("MOVZEN_PREWARM_MODEL", "true").lower() == "true"
 MOVZEN_RATE_LIMIT_ENABLED = os.getenv("MOVZEN_RATE_LIMIT_ENABLED", "true").lower() == "true"
+MOVZEN_REQUIRE_CATALOG = os.getenv("MOVZEN_REQUIRE_CATALOG", "true").lower() == "true"
+MOVZEN_REQUIRE_RECOMMENDATIONS = os.getenv("MOVZEN_REQUIRE_RECOMMENDATIONS", "true").lower() == "true"

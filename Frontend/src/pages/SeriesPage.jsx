@@ -130,6 +130,8 @@ export default function SeriesPage() {
   }
   const feed = useApi("/series/?" + apiParams.toString());
   const results = feed.data?.results || [];
+  const totalTitles = Number(feed.data?.total_results ?? results.length);
+  const needsMoreText = query.trim().length === 1;
   const activeFilterCount = [genre, year.length === 4 ? year : decade, language, status, rating, votes, runtime, maximumRuntimeParam].filter(Boolean).length;
 
   return <main id="main-content" className="page-main series-page">
@@ -147,10 +149,10 @@ export default function SeriesPage() {
       </div>
 
       <div className="series-discovery-bar">
-        <label className="series-search-field"><Search size={17} /><span className="sr-only">Search series by title</span><input type="search" value={query} onChange={(event) => updateParam("query", event.target.value.slice(0, 100))} placeholder="Search series by title" /></label>
+        <label className="series-search-field"><Search size={17} /><span className="sr-only">Search series by title</span><input type="search" aria-describedby={needsMoreText ? "series-search-hint" : undefined} value={query} onChange={(event) => updateParam("query", event.target.value.slice(0, 100))} placeholder="Search series by title" /></label>
         <label className="sort-control">Sort by <select value={sort} disabled={Boolean(activeQuery) || (["airing_today", "on_tv", "top_rated"].includes(view) && activeFilterCount === 0)} onChange={(event) => updateParam("sort", event.target.value)}>{sorts.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </div>
-      {query.trim().length === 1 && <p className="series-search-hint">Enter one more character to search series.</p>}
+      {needsMoreText && <p className="series-search-hint" id="series-search-hint" role="status">Enter at least two characters to search.</p>}
       {activeQuery && activeFilterCount > 0 && <p className="demo-catalog-note" role="status">Title search runs across all TV series; catalog filters are paused until you clear the search.</p>}
 
       <div className={activeQuery ? "series-browse-layout searching" : "series-browse-layout"}>
@@ -175,7 +177,7 @@ export default function SeriesPage() {
       </>}
       </aside>
 
-      <div id="series-results-panel" role="tabpanel" aria-labelledby={`series-tab-${view}`} className="series-results-content"><div className="series-results-heading"><div><p className="eyebrow">{view === "airing_today" ? "FRESH EPISODES" : view === "on_tv" ? "STORIES STILL UNFOLDING" : view === "top_rated" ? "COMMUNITY FAVORITES" : "THE SERIES SHELF"}</p><h2>{query ? `Results for “${query}”` : views.find(([value]) => value === view)?.[1] || "Popular series"}</h2></div><p>{Number(feed.data?.total_results || 0).toLocaleString()} titles</p></div>
+      <div id="series-results-panel" role="tabpanel" aria-labelledby={`series-tab-${view}`} className="series-results-content"><div className="series-results-heading"><div><p className="eyebrow">{view === "airing_today" ? "FRESH EPISODES" : view === "on_tv" ? "STORIES STILL UNFOLDING" : view === "top_rated" ? "COMMUNITY FAVORITES" : "THE SERIES SHELF"}</p><h2>{activeQuery ? `Results for “${activeQuery}”` : views.find(([value]) => value === view)?.[1] || "Popular series"}</h2></div><p>{totalTitles.toLocaleString()} {totalTitles === 1 ? "title" : "titles"}</p></div>
 
       <p className="series-data-note">{feed.data?.__demo ? "Showing a small sample catalog. Current airing and on-TV collections need live TMDB data." : "Use decade and year filters to explore more series across different time periods."}</p>
       {feed.loading ? <LoadingGrid count={15} /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : results.length ? <><MovieGrid movies={results} mediaType="series" /><Pagination page={page} totalPages={feed.data?.total_pages} onChange={setPage} /></> : <EmptyState title="No series match this mix" copy="Try a different title or clear a filter to widen your search." />}

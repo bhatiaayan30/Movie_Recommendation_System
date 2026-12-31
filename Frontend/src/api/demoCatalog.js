@@ -36,6 +36,12 @@ export const demoGenres = [
   [28, "Action"], [12, "Adventure"], [16, "Animation"], [35, "Comedy"], [80, "Crime"], [99, "Documentary"], [18, "Drama"], [10751, "Family"], [14, "Fantasy"], [36, "History"], [27, "Horror"], [10402, "Music"], [9648, "Mystery"], [10749, "Romance"], [878, "Science Fiction"], [10770, "TV Movie"], [53, "Thriller"], [10752, "War"], [37, "Western"],
 ].map(([id, name]) => ({ id, name }));
 
+const tvGenres = [
+  ...demoGenres.filter(({ id }) => [16, 35, 80, 99, 18, 10751, 9648, 37].includes(id)),
+  { id: 10759, name: "Action & Adventure" }, { id: 10765, name: "Sci-Fi & Fantasy" },
+  { id: 10768, name: "War & Politics" },
+];
+
 const demoFilmmakers = [
   { id: 525, name: "Christopher Nolan", known_for_department: "Directing" },
   { id: 137427, name: "Denis Villeneuve", known_for_department: "Directing" },
@@ -56,6 +62,7 @@ export function getDemoResponse(path) {
   const url = new URL(path, "http://movezen.local");
   const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
   const movies = films.map((film) => ({ ...film, runtime: demoRuntimes[film.id], genre_names: genresOf(film), filmmaker_ids: demoFilmmakerIds[film.id] || [] }));
+  if (url.pathname === "/series/genres/") return { genres: tvGenres };
   if (url.pathname.endsWith("/genres/")) return { genres: demoGenres };
   if (url.pathname.endsWith("/people/search/")) {
     const query = (url.searchParams.get("query") || "").trim().toLowerCase();
@@ -105,7 +112,7 @@ export function getDemoResponse(path) {
     if (!show) return null;
     return {
       ...show,
-      genres: (show.genre_ids || []).map((id) => ({ id, name: demoGenres.find((genre) => genre.id === id)?.name })).filter((genre) => genre.name),
+      genres: (show.genre_ids || []).map((id) => ({ id, name: tvGenres.find((genre) => genre.id === id)?.name })).filter((genre) => genre.name),
       number_of_seasons: 1,
       number_of_episodes: 1,
       seasons: [],

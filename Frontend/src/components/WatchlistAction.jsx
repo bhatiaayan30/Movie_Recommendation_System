@@ -3,7 +3,7 @@ import { BookmarkPlus, Check, ChevronDown, Heart, Plus } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
 export default function WatchlistAction({ movie, compact = false, onRemove }) {
-  const { watchlists, setWatchlistMovie, chooseWatchlist, createWatchlist, authReady, signedIn, activityReady } = useApp();
+  const { watchlists, setWatchlistMovie, chooseWatchlist, createWatchlist, listStatus, authReady, signedIn, activityReady } = useApp();
   const listInputId = useId();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -66,7 +66,7 @@ export default function WatchlistAction({ movie, compact = false, onRemove }) {
   const primary = () => {
     if (onRemove) { onRemove(movie); return; }
     if (saved) { setOpen(true); setCreating(false); return; }
-    setWatchlistMovie(movie, last.id, true);
+    if (!setWatchlistMovie(movie, last.id, true)) return;
     setNotice(`Added to ${last.name}`);
   };
   const selectList = (list) => {
@@ -74,7 +74,7 @@ export default function WatchlistAction({ movie, compact = false, onRemove }) {
       chooseWatchlist(list.id);
       setNotice(`Selected ${list.name}`);
     } else {
-      setWatchlistMovie(movie, list.id, true);
+      if (!setWatchlistMovie(movie, list.id, true)) return;
       setNotice(`Added to ${list.name}`);
     }
     setOpen(false);
@@ -95,7 +95,7 @@ export default function WatchlistAction({ movie, compact = false, onRemove }) {
       </button>
       {!onRemove && <button type="button" className={compact ? "watchlist-options-trigger" : "button button-glass watchlist-options-trigger"} disabled={disabled} onClick={() => { setOpen(!open); setCreating(false); setError(""); }} aria-label="Choose or create a watchlist" aria-expanded={open} title="Choose or create a watchlist"><ChevronDown size={16} />{!compact && "Lists"}</button>}
     </div>
-    {notice && !open && <span ref={popup} className="watchlist-notice" role="status">{notice}</span>}
+    {notice && !open && <span ref={popup} className="watchlist-notice" role="status">{listStatus === "saving" ? "Saving…" : listStatus ? "Save not confirmed" : notice}</span>}
     {open && <div ref={popup} className="watchlist-menu" aria-label="Choose a watchlist">
       <p>Save to watchlist</p>
       {watchlists.lists.map((list) => <button type="button" className="watchlist-menu-item" key={list.id} onClick={() => selectList(list)}><span>{list.name}</span>{contains(list) && <Check size={15} />}</button>)}

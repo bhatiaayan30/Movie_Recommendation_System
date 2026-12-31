@@ -829,6 +829,113 @@ html[data-theme="light"] .tmdb-attribution-card {
   }
 }
 
+/* Each text surface has its own contrast pair, even in mixed themes. */
+:is(.profile-panel,.watchlist-menu,.watchlist-notice,.account-popover,.region-popover,
+    .history-clear-dialog,.guest-prompt-dialog,.movie-filter-panel,.plan-card,.series-season-card,
+    .series-cast-card,.state-card,.model-library-summary,.model-empty-state,.recommendation-explainer,
+    .payment-empty-state,.search-history-popover,.tmdb-attribution-card,.filmmaker-options,.sync-banner) {
+  --ink: var(--panel-ink);
+  --muted: var(--panel-muted);
+  color: var(--panel-ink);
+  background-color: var(--panel-bg);
+}
+html[data-theme="light"] .profile-panel { background: var(--panel-bg); }
+:is(.profile-panel,.watchlist-menu,.movie-filter-panel,.guest-prompt-dialog,.history-clear-dialog) :is(input:not([type="color"],[type="range"],[type="checkbox"]),select),
+.watchlist-menu-item:hover,.region-option:hover,.account-popover-links a:hover,.tmdb-attribution-card:hover {
+  --ink: var(--raised-ink);
+  --muted: var(--raised-muted);
+  color: var(--raised-ink);
+  background-color: var(--raised);
+}
+.sync-banner {
+  position: fixed;
+  inset: auto 12px 16px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: min(600px, calc(100% - 24px));
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  z-index: 200;
+  padding: 12px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  font-size: 14px;
+  box-shadow: 0 4px 18px #0003;
+}
+.sync-banner button { color: inherit; text-decoration: underline; padding: 6px; cursor: pointer; }
+.region-trigger .region-code-fallback { display: inline; font-size: 11px; }
+.card-detail-link { display: block; border-radius: 10px; }
+.movie-card .card-detail-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.card-detail-link:focus-visible .poster-open { opacity: 1; transform: none; }
+.recommendation-genres > span { flex-basis: 100%; font-size: 13px; line-height: 1.5; }
+.recommendation-genres .genre-chip { min-height: 44px; font-size: 12px; }
+.recommendation-genres .genre-chip:disabled {
+  cursor: not-allowed;
+  color: var(--panel-muted, var(--muted));
+  border-color: var(--line);
+  border-style: dashed;
+  transform: none;
+}
+.series-results-heading h2, .catalog-toolbar h2, .profile-panel h2 { overflow-wrap: anywhere; }
+.series-results-heading > p, .payment-plan-panel .account-state { white-space: nowrap; }
+.series-browse-layout .series-filter-panel > .range-filter { flex: 0 0 auto; min-width: 0; }
+.profile-page .privacy-note, .settings-page .privacy-note, .demo-catalog-note { font-size: 12px; }
+@media (max-width: 480px) {
+  .settings-account-actions { display: grid; gap: 8px; }
+  .settings-account-actions .settings-logout { justify-content: center; }
+  .profile-edit-layout .panel-heading, .settings-account-panel .panel-heading, .payment-plan-panel .panel-heading { flex-wrap: wrap; gap: 12px; }
+}
+@media (max-width: 359px) {
+  .genre-chips .genre-chip { gap: 6px; }
+  .genre-chips .genre-chip > b { display: none; }
+}
+#phone-help { font-size: 12px; font-weight: 400; line-height: 1.5; color: var(--muted); }
+
+/* Reserve a real column for the poster. Long titles can grow the header,
+   and metadata always starts below both the title and the artwork. */
+@media (max-width: 700px) {
+  :is(.detail-hero, .series-detail-hero) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    min-height: 0;
+  }
+  :is(.detail-hero, .series-detail-hero):has(> img) {
+    grid-template-columns: minmax(0, 1fr) min(30%, 112px);
+    column-gap: 14px;
+  }
+  .detail-copy, .series-detail-copy { display: contents; }
+  :is(.detail-copy, .series-detail-copy) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+    z-index: 1;
+  }
+  :is(.detail-copy, .series-detail-copy) > .eyebrow {
+    grid-column: 1;
+    align-self: end;
+    padding-right: 0;
+    margin: 0 0 10px;
+    overflow-wrap: anywhere;
+  }
+  :is(.detail-copy, .series-detail-copy) > h1 {
+    grid-column: 1;
+    align-self: start;
+    font-size: clamp(28px, 8vw, 44px);
+    letter-spacing: -0.04em;
+    overflow-wrap: anywhere;
+  }
+  .detail-poster, .series-detail-poster {
+    position: static;
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+  }
+}
+
 @media (max-width: 700px) {
   .site-footer-shell .site-footer {
     padding: 36px 18px 28px;

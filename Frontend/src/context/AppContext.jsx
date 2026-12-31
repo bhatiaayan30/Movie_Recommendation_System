@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getAuthSession, getMovieActivity, getWatchlists, saveMovieActivity, saveWatchlists, setMovieActivityAccount, signOutFromAccount, updateAccountProfile } from "../api/auth";
-import { emptyWatchlists, mergeWatchlists, setListMovie, watchlistMovies } from "../watchlists";
+import { createSaveQueue, sortHistory } from "./saveQueue.js";
+import { checkCapacity, validLists, rebaseLists, emptyWatchlists, mergeWatchlists, setListMovie, watchlistMovies } from "../watchlists";
 
 import {
   DARK_APPEARANCE,
@@ -138,15 +139,35 @@ const normalizeAppearance = (value) => {
 
 const readGuestWatched = () => {
   const scoped = read("movezen-watched-guest", null);
-  if (Array.isArray(scoped)) return scoped;
-  const legacy = read("movezen-watched", []);
-  return Array.isArray(legacy) ? legacy : [];
+  const items = Array.isArray(scoped) ? scoped : read("movezen-watched", []);
+  if (!Array.isArray(items)) return [];
+  const valid = items.filter(movie => movie?.id && Number.isSafeInteger(Number(movie.id)));
+  if (valid.length !== items.length) persist("movezen-watched-recovery", items);
+  return sortHistory(valid);
 };
 
-export function AppProvider({ children }) {
-  const [watchlists, setWatchlists] = useState(() => read("movezen-watchlists-guest", {
+function guestLists() {
+  try {
+    const raw = localStorage.getItem("movezen-watchlists-guest");
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (validLists(parsed)) return parsed;
+      } catch { /* Preserve the original bytes for recovery below. */ }
+      localStorage.setItem("movezen-watchlists-recovery", raw);
+      return emptyWatchlists();
+    }
+  } catch { return emptyWatchlists(); }
+  const stored = {
     ...emptyWatchlists(), lists: [{ id: "default", name: "My watchlist", movies: read("movezen-watchlist", []) }],
-  }));
+  };
+  if (validLists(stored)) return stored;
+  persist("movezen-watchlists-recovery", stored);
+  return emptyWatchlists();
+}
+
+export function AppProvider({ children }) {
+  const [watchlists, setWatchlists] = useState(guestLists);
   const watchlist = useMemo(() => watchlistMovies(watchlists.lists), [watchlists]);
   const [watched, setWatched] = useState(readGuestWatched);
   const [ratings, setRatings] = useState({});
@@ -155,15 +176,29 @@ export function AppProvider({ children }) {
   const [authUser, setAuthUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [activityReady, setActivityReady] = useState(false);
-  const [activityError, setActivityError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [listStatus, setListStatus] = useState("");
+  const [activityStatus, setActivityStatus] = useState("");
+  const [sessionError, setSessionError] = useState("");
+  const [sessionAttempt, setSessionAttempt] = useState(0);
+  const combineGuest = useRef(false);
+  const [guestDeferred, setGuestDeferred] = useState(false);
+  const [importNotice, setImportNotice] = useState("");
+  const [logoutError, setLogoutError] = useState("");
+  const [closing, setClosing] = useState(false);
+  const activityError = [loadError, listStatus, activityStatus].filter(value => value && value !== "saving").join(" ");
   const [activityRetry, setActivityRetry] = useState(0);
   const [appearance, setAppearance] = useState(() => normalizeAppearance(read("movezen-appearance", {})));
   const [accentHistory, setAccentHistory] = useState(() => migrateLegacyAccentHistory(read("movezen-accent-history", [DARK_APPEARANCE.accent])));
   const [preferences, setPreferences] = useState(() => normalizePreferences(read("movezen-preferences", {})));
-  const skipNextWatchlistSaveRef = useRef(false);
-  const skipNextActivitySaveRef = useRef(false);
+  const writer = useRef(null);
+  const closingRef = useRef(false);
+  const watchedRef = useRef(watched);
+  const ratingsRef = useRef(ratings);
   const watchlistsRef = useRef(watchlists);
   watchlistsRef.current = watchlists;
+  watchedRef.current = watched;
+  ratingsRef.current = ratings;
 
   useEffect(() => {
     if (authReady && !signedIn) persist("movezen-watchlists-guest", watchlists);
@@ -186,6 +221,7 @@ export function AppProvider({ children }) {
   useEffect(() => { persist("movezen-preferences", preferences); }, [preferences]);
 
   useEffect(() => {
+    if (authReady) return;
     let active = true;
     getAuthSession().then((session) => {
       if (!active) return;
@@ -200,106 +236,102 @@ export function AppProvider({ children }) {
           photo: read(photoKeyForUser(session.user.id), ""),
         });
       }
+      setSessionError("");
+      setAuthReady(true);
     }).catch(() => {
-      if (active) {
-        setSignedIn(false);
-        setAuthUser(null);
-      }
-    }).finally(() => { if (active) setAuthReady(true); });
+      if (active) setSessionError("We couldn’t check your account. Your saved activity is unchanged.");
+    });
     return () => { active = false; };
-  }, []);
+  }, [sessionAttempt, authReady]);
 
   useEffect(() => {
-    if (!authReady) return undefined;
-    if (!signedIn) {
-      setMovieActivityAccount(null);
-      setActivityReady(true);
-      return undefined;
-    }
+    if (!authReady) return;
     setMovieActivityAccount(authUser?.id);
-    if (authUser?.id == null) return undefined;
-    let active = true;
-    setActivityReady(false);
-    setActivityError("");
-
-    const guestWatchedStored = readGuestWatched();
-    const guestItems = new Map();
-    for (const movie of guestWatchedStored) {
-      const key = String(movie.id);
-      guestItems.set(key, {
-        ...(guestItems.get(key) || {}),
-        id: movie.id,
-        movie: activityMovie(movie),
-        watchlist: guestItems.get(key)?.watchlist || false,
-        watched: true,
-        watchedAt: movie.watchedAt || null,
-        rating: null,
-      });
+    if (!signedIn) {
+      setActivityReady(true);
+      return;
     }
-
-    let hydrated = false;
+    let active = true;
+    const account = authUser.id;
+    const sync = {
+      lists: createSaveQueue(setListStatus),
+      activity: createSaveQueue(setActivityStatus),
+      saved: null,
+    };
+    writer.current = sync;
+    setActivityReady(false);
+    setListStatus("");
+    setActivityStatus("");
+    setLoadError("");
+    setImportNotice("");
+    setGuestDeferred(false);
     (async () => {
       try {
-        let lists = await getWatchlists();
-        const guestLists = read("movezen-watchlists-guest", null);
-        if (guestLists && (watchlistMovies(guestLists.lists).length || guestLists.lists.length > 1)) {
-          lists = await saveWatchlists(mergeWatchlists(lists, guestLists), authUser.id);
-          if (lists) persist("movezen-watchlists-guest", emptyWatchlists());
-        }
-        if (!active || !lists) return;
-        let result = await getMovieActivity();
-        if (guestItems.size) {
-          result = await saveMovieActivity([...guestItems.values()], false, authUser.id);
-          removeKey("movezen-watched-guest");
-          removeKey("movezen-watched");
+        let [lists, result] = await Promise.all([getWatchlists(), getMovieActivity()]);
+        if (!active) return;
+        const guest = guestLists();
+        const history = readGuestWatched();
+        const notices = [];
+        if (watchlistMovies(guest.lists).length || guest.lists.length > 1) {
+          try {
+            const incoming = combineGuest.current ? emptyWatchlists() : guest;
+            if (combineGuest.current) incoming.lists[0].movies = watchlistMovies(guest.lists);
+            combineGuest.current = false;
+            const merged = checkCapacity(mergeWatchlists(lists, incoming));
+            lists = await saveWatchlists({ ...merged, revision: lists.revision }, account);
+            if (!active) return;
+            persist("movezen-watchlists-guest", emptyWatchlists());
+            removeKey("movezen-watchlist");
+          } catch (error) {
+            if (active) setGuestDeferred(true);
+            notices.push("Guest lists kept on this device. " + error.message);
+          }
         }
         if (!active) return;
-        const rows = result.results || [];
-        skipNextWatchlistSaveRef.current = true;
-        skipNextActivitySaveRef.current = true;
+        if (history.length) {
+          try {
+            for (let i = 0; i < history.length; i += 100) {
+              if (!active) return;
+              const batch = history.slice(i, i + 100).map(movie => ({
+                id: movie.id, movie: activityMovie(movie), watched: true, watchedAt: movie.watchedAt || null,
+              }));
+              result = await saveMovieActivity(batch, false, account);
+            }
+            if (!active) return;
+            removeKey("movezen-watched-guest");
+            removeKey("movezen-watched");
+          } catch {
+            notices.push("Guest history kept on this device. Sign in again to retry import.");
+          }
+        }
+        if (!active) return;
+        setImportNotice(notices.join(" "));
+        sync.saved = lists;
         setWatchlists(lists);
-        setWatched(rows.filter((row) => row.watched).map((row) => ({ ...row.movie, watchedAt: row.watchedAt })));
-        setRatings(Object.fromEntries(rows.filter((row) => row.rating !== null && row.rating !== undefined).map((row) => [String(row.id), { movie: row.movie, rating: row.rating, updatedAt: row.updatedAt }])));
-        hydrated = true;
+        const rows = result.results;
+        setWatched(sortHistory(rows.filter(row => row.watched).map(row => ({ ...row.movie, watchedAt: row.watchedAt }))));
+        setRatings(Object.fromEntries(rows.filter(row => row.rating != null).map(row =>
+          [String(row.id), { movie: row.movie, rating: row.rating, updatedAt: row.updatedAt }])));
+        setActivityReady(true);
       } catch (error) {
-        if (active) setActivityError(error.message || "Your movie activity could not be loaded.");
-      } finally {
-        if (active) setActivityReady(hydrated);
+        if (active) setLoadError(error.message || "Your movie activity could not be loaded.");
       }
     })();
-    return () => { active = false; };
+    const warn = event => {
+      if (sync.lists.pending() || sync.activity.pending()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      active = false;
+      sync.lists.close();
+      sync.activity.close();
+      writer.current = null;
+      window.removeEventListener("beforeunload", warn);
+    };
   }, [authReady, signedIn, authUser?.id, activityRetry]);
-
-  useEffect(() => {
-    if (!authReady || !signedIn || !activityReady) return undefined;
-    if (skipNextWatchlistSaveRef.current) {
-      skipNextWatchlistSaveRef.current = false;
-      return undefined;
-    }
-    const timer = window.setTimeout(() => saveWatchlists(watchlists).catch((error) => setActivityError(error.message || "Your watchlists could not be saved.")), 250);
-    return () => window.clearTimeout(timer);
-  }, [authReady, signedIn, activityReady, watchlists]);
-
-  useEffect(() => {
-    if (!authReady || !signedIn || !activityReady) return undefined;
-    if (skipNextActivitySaveRef.current) {
-      skipNextActivitySaveRef.current = false;
-      return undefined;
-    }
-    const byId = new Map();
-    for (const movie of watchlist) byId.set(String(movie.id), { id: movie.id, movie: activityMovie(movie), watchlist: true, watched: false, rating: null });
-    for (const movie of watched) {
-      const key = String(movie.id);
-      const previous = byId.get(key) || { id: movie.id, movie: activityMovie(movie), watchlist: false, rating: null };
-      byId.set(key, { ...previous, movie: activityMovie(movie), watched: true, watchedAt: movie.watchedAt || null });
-    }
-    for (const [id, value] of Object.entries(ratings)) {
-      const previous = byId.get(id) || { id, movie: activityMovie(value.movie || { id }), watchlist: false, watched: false };
-      byId.set(id, { ...previous, movie: activityMovie(value.movie || previous.movie), rating: value.rating });
-    }
-    const timer = window.setTimeout(() => saveMovieActivity([...byId.values()], true).then(() => setActivityError("")).catch((error) => setActivityError(error.message || "Your movie activity could not be saved.")), 250);
-    return () => window.clearTimeout(timer);
-  }, [authReady, signedIn, activityReady, watchlist, watched, ratings]);
 
   useEffect(() => {
     document.documentElement.dataset.reduceMotion = String(preferences.reduceMotion);
@@ -315,6 +347,10 @@ export function AppProvider({ children }) {
     root.style.setProperty("--panel-bg", appearance.surface);
     root.style.setProperty("--font-ui", FONT_OPTIONS.find((font) => font[0] === appearance.font)?.[2] || FONT_OPTIONS[0][2]);
     root.style.setProperty("--ink", tokens.ink);
+    root.style.setProperty("--panel-ink", tokens.panelInk);
+    root.style.setProperty("--panel-muted", tokens.panelMuted);
+    root.style.setProperty("--raised-ink", tokens.raisedInk);
+    root.style.setProperty("--raised-muted", tokens.raisedMuted);
     root.style.setProperty("--muted", tokens.muted);
     root.style.setProperty("--line", tokens.line);
     root.style.setProperty("--line-strong", tokens.lineStrong);
@@ -326,42 +362,83 @@ export function AppProvider({ children }) {
     if (themeColorMeta) themeColorMeta.setAttribute("content", appearance.background);
   }, [appearance]);
 
+  const canEdit = authReady && (!signedIn || activityReady);
+  const changeLists = useCallback(next => {
+    if (!canEdit || closingRef.current || (signedIn && !writer.current)) return false;
+    try { checkCapacity(next); } catch (error) { setImportNotice(error.message); return false; }
+    const base = watchlistsRef.current;
+    watchlistsRef.current = next;
+    setWatchlists(next);
+    const sync = writer.current;
+    if (sync) sync.lists.add(async () => {
+      const send = remote => saveWatchlists(rebaseLists(base, next, remote), authUser.id);
+      try {
+        sync.saved = await send(sync.saved);
+      } catch (error) {
+        if (error.status !== 409 || sync !== writer.current) throw error;
+        const remote = await getWatchlists();
+        if (sync !== writer.current) return;
+        sync.saved = await send(remote);
+      }
+      if (sync === writer.current && watchlistsRef.current === next) {
+        watchlistsRef.current = sync.saved;
+        setWatchlists(sync.saved);
+      }
+    });
+    return true;
+  }, [canEdit, signedIn, authUser?.id]);
+
   const setWatchlistMovie = useCallback((movie, listId, present) => {
-    setWatchlists((current) => setListMovie(current, listId || current.lastListId, movie, present));
-  }, []);
-  const chooseWatchlist = useCallback((id) => {
-    setWatchlists((current) => (current.lists.some((list) => list.id === id) ? { ...current, lastListId: id } : current));
-  }, []);
+    const current = watchlistsRef.current;
+    return changeLists(setListMovie(current, listId || current.lastListId, activityMovie(movie), present));
+  }, [changeLists]);
+  const chooseWatchlist = useCallback(id => {
+    const current = watchlistsRef.current;
+    if (current.lists.some(list => list.id === id)) changeLists({ ...current, lastListId: id });
+  }, [changeLists]);
   const createWatchlist = useCallback((rawName, movie) => {
     const name = rawName.trim();
     const current = watchlistsRef.current;
-    if (!name || name.length > 60 || current.lists.length >= 50 || current.lists.some((list) => list.name.toLowerCase() === name.toLowerCase())) {
-      return false;
+    if (!name || name.length > 60 || current.lists.length >= 50 || current.lists.some(list => list.name.toLowerCase() === name.toLowerCase())) return false;
+    const id = globalThis.crypto?.randomUUID?.() || "list-" + Date.now();
+    return changeLists({ lists: [...current.lists, { id, name, movies: movie ? [activityMovie(movie)] : [] }], lastListId: id });
+  }, [changeLists]);
+  const sendEdits = useCallback(items => {
+    const sync = writer.current;
+    if (!sync) return;
+    for (let i = 0; i < items.length; i += 100) {
+      const batch = items.slice(i, i + 100);
+      sync.activity.add(() => saveMovieActivity(batch, true, authUser.id));
     }
-    const id = globalThis.crypto?.randomUUID?.() || `list-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const next = { lists: [...current.lists, { id, name, movies: movie ? [movie] : [] }], lastListId: id };
-    watchlistsRef.current = next;
-    setWatchlists(next);
-    return true;
-  }, []);
-  const toggleWatched = useCallback((movie) => {
-    const id = String(movie.id);
-    setWatched((current) =>
-      current.some((item) => String(item.id) === id)
-        ? current.filter((item) => String(item.id) !== id)
-        : [{ ...movie, watchedAt: Date.now() }, ...current],
-    );
-  }, []);
-  const clearHistory = useCallback(() => setWatched([]), []);
+  }, [authUser?.id]);
+  const toggleWatched = useCallback(movie => {
+    if (!canEdit || closingRef.current) return;
+    const previous = watchedRef.current.find(item => String(item.id) === String(movie.id));
+    const watchedAt = previous ? null : Date.now();
+    const card = activityMovie(movie);
+    watchedRef.current = previous ? watchedRef.current.filter(item => item !== previous)
+      : [{ ...card, watchedAt }, ...watchedRef.current];
+    setWatched(watchedRef.current);
+    sendEdits([{ id: movie.id, movie: card, watched: !previous, watchedAt,
+      before: { watched: Boolean(previous), watchedAt: previous?.watchedAt ?? null } }]);
+  }, [canEdit, sendEdits]);
+  const clearHistory = useCallback(() => {
+    if (!canEdit || closingRef.current) return;
+    sendEdits(watchedRef.current.map(movie => ({ id: movie.id, watched: false, watchedAt: null,
+      before: { watched: true, watchedAt: movie.watchedAt ?? null } })));
+    watchedRef.current = [];
+    setWatched([]);
+  }, [canEdit, sendEdits]);
   const saveRating = useCallback((movie, rating) => {
-    if (!signedIn || !activityReady) return;
-    setRatings((current) => {
-      const next = { ...current };
-      if (rating) next[String(movie.id)] = { movie, rating, updatedAt: Date.now() };
-      else delete next[String(movie.id)];
-      return next;
-    });
-  }, [signedIn, activityReady]);
+    if (!signedIn || !canEdit || closingRef.current) return;
+    const next = { ...ratingsRef.current };
+    const before = { rating: next[movie.id]?.rating ?? null };
+    if (rating) next[movie.id] = { movie, rating, updatedAt: Date.now() };
+    else delete next[movie.id];
+    ratingsRef.current = next;
+    setRatings(next);
+    sendEdits([{ id: movie.id, movie: activityMovie(movie), rating, before }]);
+  }, [signedIn, canEdit, sendEdits]);
   const updateAppearance = useCallback((patch) => {
     if (typeof patch.accent === "string" && isValidHexColor(patch.accent)) {
       setAccentHistory((current) => [patch.accent.toLowerCase(), ...current.filter((color) => color.toLowerCase() !== patch.accent.toLowerCase())].slice(0, 5));
@@ -371,12 +448,22 @@ export function AppProvider({ children }) {
   const updatePreferences = useCallback((patch) => {
     setPreferences((current) => normalizePreferences({ ...current, ...patch }));
   }, []);
-  const retryActivitySync = useCallback(() => {
-    setActivityError("");
+  const combineGuestLists = useCallback(() => {
+    if (!writer.current || writer.current.lists.pending() || writer.current.activity.pending()) return;
+    combineGuest.current = true;
     setActivityReady(false);
-    setActivityRetry((current) => current + 1);
+    setActivityRetry(value => value + 1);
   }, []);
+  const retryActivitySync = useCallback(() => {
+    if (loadError) setActivityRetry(current => current + 1);
+    else {
+      void writer.current?.lists.flush();
+      void writer.current?.activity.flush();
+    }
+  }, [loadError]);
   const acceptAuthSession = useCallback((user) => {
+    setSessionError("");
+    setAuthReady(true);
     setMovieActivityAccount(user.id);
     setActivityReady(false);
     setAuthUser(user);
@@ -423,22 +510,46 @@ export function AppProvider({ children }) {
     return result.user;
   }, [signedIn, authUser?.id]);
   const signOut = useCallback(async () => {
-    setMovieActivityAccount(null);
-    try { await signOutFromAccount(); } finally {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    setLogoutError("");
+    const sync = writer.current;
+    let timer;
+    try {
+      if (sync) {
+        const saved = await Promise.race([
+          Promise.all([sync.lists.flush(), sync.activity.flush()]).then(results => results.every(Boolean)),
+          new Promise(resolve => { timer = setTimeout(() => resolve(false), 5000); }),
+        ]);
+        if (!saved && !window.confirm("Some edits aren’t confirmed. Log out anyway and discard pending edits? Cancel to stay and retry.")) return;
+      }
+      setMovieActivityAccount(null);
+      await signOutFromAccount();
       setSignedIn(false);
       setAuthUser(null);
       setActivityReady(false);
-      setWatchlists(emptyWatchlists());
-      setWatched([]);
+      setGuestDeferred(false);
+      combineGuest.current = false;
+      setWatchlists(guestLists());
+      setWatched(readGuestWatched());
       setRatings({});
       setProfile(null);
+      setLoadError("");
+      setListStatus("");
+      setActivityStatus("");
+      setImportNotice("");
       removeKey("movezen-profile");
       removeKey("movezen-profile-guest");
-      removeKey("movezen-watched");
-      removeKey("movezen-watched-guest");
-      removeKey("movezen-watchlists-guest");
+    } catch {
+      setMovieActivityAccount(authUser?.id);
+      setLogoutError("Logout failed. Please try again.");
+    } finally {
+      clearTimeout(timer);
+      closingRef.current = false;
+      setClosing(false);
     }
-  }, []);
+  }, [authUser?.id]);
   const value = useMemo(
     () => ({
       watchlist,
@@ -449,7 +560,12 @@ export function AppProvider({ children }) {
       signedIn,
       authUser,
       authReady,
-      activityReady,
+      activityReady: activityReady && !closing,
+      activityStatus, listStatus, sessionError, importNotice, logoutError,
+      guestDeferred, combineGuestLists,
+      dismissNotice: () => { setGuestDeferred(false); setImportNotice(""); setLogoutError(""); },
+      retrySession: () => setSessionAttempt(n => n + 1),
+      continueAsGuest: () => { setSessionError(""); setAuthReady(true); },
       activityError,
       retryActivitySync,
       appearance,
@@ -467,7 +583,7 @@ export function AppProvider({ children }) {
       saveProfile,
       signOut,
     }),
-    [watchlist, watchlists, watched, ratings, profile, signedIn, authUser, authReady, activityReady, activityError, appearance, accentHistory, preferences, setWatchlistMovie, chooseWatchlist, createWatchlist, toggleWatched, clearHistory, saveRating, updateAppearance, updatePreferences, acceptAuthSession, saveProfile, signOut, retryActivitySync],
+    [guestDeferred, combineGuestLists, activityStatus, listStatus, sessionError, importNotice, logoutError, closing, watchlist, watchlists, watched, ratings, profile, signedIn, authUser, authReady, activityReady, activityError, appearance, accentHistory, preferences, setWatchlistMovie, chooseWatchlist, createWatchlist, toggleWatched, clearHistory, saveRating, updateAppearance, updatePreferences, acceptAuthSession, saveProfile, signOut, retryActivitySync],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

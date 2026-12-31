@@ -37,10 +37,10 @@ export default function PaymentsPage() {
     </section>
     <div className="payments-layout">
       <section className="profile-panel payment-plan-panel">
-        <div className="panel-heading"><div><p className="eyebrow">CURRENT PLAN</p><h2>{currentPlan.name}</h2></div><span className="account-state">ACTIVE</span></div>
-        <p>Movie discovery, your watchlist, and personal settings are available with your current account.</p>
+        <div className="panel-heading"><div><p className="eyebrow">{signedIn ? "CURRENT PLAN" : "AVAILABLE NOW"}</p><h2>{currentPlan.name}</h2></div><span className="account-state">{signedIn ? "Current access" : "Guest access"}</span></div>
+        <p>{signedIn ? "Movie discovery, your watchlist, and personal settings are available with your current account." : "Explore movies for free. Your guest watchlist and settings stay on this device."}</p>
         <div className="payment-plan-details"><span>Plan price<strong>{currentPlan.price}</strong></span><span>Account<strong>{signedIn ? profile?.email || "Signed in" : "Guest"}</strong></span></div>
-        {!signedIn && <Link className="quiet-button" to="/signin">Sign in to connect billing to your account <ArrowRight size={14} /></Link>}
+        {!signedIn && <Link className="quiet-button" to="/signin">Sign in to view account access <ArrowRight size={14} /></Link>}
       </section>
       <section className="profile-panel payment-method-panel">
         <div className="panel-heading"><div><p className="eyebrow">PAYMENT METHODS</p><h2>Your payment methods</h2></div><CreditCard size={19} /></div>

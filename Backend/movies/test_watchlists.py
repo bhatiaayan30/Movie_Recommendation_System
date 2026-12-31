@@ -34,12 +34,20 @@ class WatchlistAndRatingTests(TestCase):
         self.assertEqual(self.send(self.client.put, "/api/watchlists/", payload).status_code, 200)
         self.assertEqual(self.client.get("/api/watchlists/").json()["lastListId"], "weekend")
         self.assertEqual(MovieActivity.objects.get(user=self.user, tmdb_movie_id=12).rating, Decimal("8.7"))
-        self.assertTrue(MovieActivity.objects.get(user=self.user, tmdb_movie_id=13).watchlist)
-        self.send(self.client.post, "/api/activity/sync/", {"items": [], "replace": True})
-        self.assertTrue(MovieActivity.objects.get(user=self.user, tmdb_movie_id=12).watchlist)
+        self.assertFalse(MovieActivity.objects.filter(user=self.user, tmdb_movie_id=13).exists())
+        self.assertEqual({row["id"] for row in self.client.get("/api/activity/").json()["results"] if row["watchlist"]}, {12, 13})
+        snapshot = self.client.get("/api/activity/").json()
+        cleared = self.send(self.client.post, "/api/activity/sync/", {
+            "items": [], "replace": True, "revision": snapshot["revision"],
+        })
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual({row["id"] for row in cleared.json()["results"] if row["watchlist"]}, {12, 13})
+        self.assertTrue(all(row["rating"] is None for row in cleared.json()["results"]))
         payload["lists"][0]["movies"] = []
         payload["lists"][1]["movies"] = []
-        self.send(self.client.put, "/api/watchlists/", payload)
+        payload["revision"] = self.client.get("/api/watchlists/").json()["revision"]
+        self.assertEqual(self.send(self.client.put, "/api/watchlists/", payload).status_code, 200)
+        self.assertEqual([r["id"] for r in self.client.get("/api/activity/").json()["results"] if r["watchlist"]], [])
         self.assertFalse(MovieActivity.objects.filter(user=self.user, tmdb_movie_id=13).exists())
         self.assertTrue(WatchlistCollection.objects.filter(user=self.user).exists())
 

@@ -38,7 +38,7 @@ export default function AdminPage() {
     setError("");
     try {
       const [overviewPayload, usersPayload] = await Promise.all([
-        getAdminOverview(),
+        overview ?? getAdminOverview(),
         getAdminUsers({ query: search, role, tier, page: targetPage, limit: 50 }),
       ]);
       setOverview(overviewPayload);
@@ -51,7 +51,7 @@ export default function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [query, roleFilter, tierFilter, page]);
+  }, [query, roleFilter, tierFilter, page, overview]);
 
   useEffect(() => {
     loadData("", "", "", 1);

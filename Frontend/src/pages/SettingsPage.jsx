@@ -32,7 +32,7 @@ export default function SettingsPage() {
           <Link className="button button-primary" to="/profile"><CircleUserRound size={15} />Edit profile</Link>
           {signedIn ? <button className="quiet-button settings-logout" type="button" onClick={signOut}><LogOut size={15} />Log out</button> : <Link className="quiet-button settings-logout" to="/signin"><ArrowRight size={15} />Sign in or create profile</Link>}
         </div>
-        <p className="privacy-note">{signedIn ? "Your name, email, and phone save to your Django account. Account recovery and profile photo sync are not connected yet." : "Guest profile details stay on this device. Sign in to save your account details with Django."}</p>
+        <p className="privacy-note">{signedIn ? "Your name, email, and phone save to your Movzen account. Account recovery and profile photo sync are not connected yet." : "Guest profile details stay on this device. Sign in to sync your profile with your Movzen account."}</p>
       </section>
 
       <section className="profile-panel settings-discovery-panel" id="discovery">
@@ -58,7 +58,7 @@ export default function SettingsPage() {
           <Link to="/history"><strong>{watched.length}</strong><span>Watched titles</span><ArrowRight size={14} /></Link>
           <Link to="/profile"><strong>{Object.keys(ratings).length}</strong><span>Your ratings</span><ArrowRight size={14} /></Link>
         </div>
-        <p className="privacy-note">Guest watchlist, ratings, and watched titles stay on this device. After sign-in, movie activity syncs with your Django account. Email reminders are not connected yet. Read our <Link className="inline-legal-link" to="/privacy">Privacy Policy</Link> or <Link className="inline-legal-link" to="/terms">Terms of Use</Link>.</p>
+        <p className="privacy-note">{signedIn ? "Your watchlists, history, and ratings sync with your Movzen account." : "Guest watchlists and history stay on this device. Sign in to rate films and sync activity."} Email reminders are not connected yet. Read our <Link className="inline-legal-link" to="/privacy">Privacy Policy</Link> or <Link className="inline-legal-link" to="/terms">Terms of Use</Link>.</p>
       </section>
     </div>
   </main>;

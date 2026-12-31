@@ -4,7 +4,7 @@ import { Star } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
 export default function MovieRating({ movie }) {
-  const { signedIn, authReady, activityReady, ratings, saveRating } = useApp();
+  const { signedIn, authReady, activityReady, activityStatus, ratings, saveRating } = useApp();
   const location = useLocation();
   const existing = ratings[String(movie.id)]?.rating;
   const [value, setValue] = useState(existing ?? 5);
@@ -16,6 +16,6 @@ export default function MovieRating({ movie }) {
     <input id="movie-rating" type="range" min="1" max="10" step="0.1" value={value} aria-valuetext={`${Number(value).toFixed(1)} out of 10`} onChange={(event) => setValue(Number(event.target.value))} />
     <div className="rating-scale" aria-hidden="true"><span>1</span><span>5</span><span>10</span></div>
     <div className="rating-actions"><button className="button button-primary" type="submit">{existing != null ? "Update rating" : "Save rating"}</button>{existing != null && <button className="quiet-button" type="button" onClick={() => saveRating(movie, null)}>Remove rating</button>}</div>
-    {existing != null && <small role="status">Saved rating {Number(existing).toFixed(1)} / 10</small>}
+    {activityStatus ? <small role="status">{activityStatus === "saving" ? "Saving rating…" : "Rating not confirmed"}</small> : existing != null && <small role="status">Saved rating {Number(existing).toFixed(1)} / 10</small>}
   </form>;
 }

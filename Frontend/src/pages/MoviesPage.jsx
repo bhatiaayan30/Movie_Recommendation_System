@@ -108,6 +108,8 @@ export default function MoviesPage() {
       : sort === "now-playing" ? "/movies/now-playing/?page=" + page
         : "/movies/discover/?" + query.toString());
 
+  const totalMovies = Number(feed.data?.total_results ?? feed.data?.results?.length ?? 0);
+
   const clearFilters = () => {
     setFilmmakerQuery("");
     const next = sort === "popularity.desc" ? {} : { sort };
@@ -164,7 +166,7 @@ export default function MoviesPage() {
       </div>}
       {!activeSearch && ["upcoming", "now-playing"].includes(sort) && <p className="demo-catalog-note">Genre, language, and rating filters apply to the full catalog. Switch to Popular, Top rated, or Newest to use them.</p>}
       {activeSearch && <button className="filter-reset search-clear-button" type="button" onClick={clearFilters}><RotateCcw size={14} /> Clear search</button>}
-      <div className="movie-results-column">{!feed.loading && feed.data?.__demo && <p className="demo-catalog-note" role="status">Showing the small local sample catalog. Streaming availability, box office, and current releases need the live TMDB catalog.</p>}{feed.loading ? <LoadingGrid count={15} /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : feed.data?.results?.length ? <><p className="result-count">{Number(feed.data.total_results || 0).toLocaleString()} movies · 30 per page</p><p className="catalog-limit-note">Browse by decade, year, or genre to explore more titles.</p><MovieGrid movies={feed.data.results} /><Pagination page={page} totalPages={feed.data.total_pages} onChange={setPage} /></> : <EmptyState title="No movies found" copy={activeSearch ? "Try a different title." : feed.data?.__demo ? "The local sample has no matching metadata. Try another filter or connect the live catalog." : "Try a wider year, a different region, or fewer filters."} />}</div>
+      <div className="movie-results-column">{!feed.loading && feed.data?.__demo && <p className="demo-catalog-note" role="status">Showing the small local sample catalog. Streaming availability, box office, and current releases need the live TMDB catalog.</p>}{feed.loading ? <LoadingGrid count={15} /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : feed.data?.results?.length ? <><p className="result-count">{totalMovies.toLocaleString()} {totalMovies === 1 ? "movie" : "movies"} · {feed.data.results.length} on this page</p><p className="catalog-limit-note">{feed.data.partial ? "Some results are unavailable. Try again shortly." : "Browse by decade, year, or genre to explore more titles."}</p><MovieGrid movies={feed.data.results} /><Pagination page={page} totalPages={feed.data.total_pages} onChange={setPage} /></> : <EmptyState title="No movies found" copy={activeSearch ? "Try a different title." : feed.data?.__demo ? "The local sample has no matching metadata. Try another filter or connect the live catalog." : "Try a wider year, a different region, or fewer filters."} />}</div>
     </section>
   </main>;
 }

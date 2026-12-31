@@ -2,6 +2,8 @@ import hashlib
 import json
 import logging
 import re
+import time
+from threading import BoundedSemaphore
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -95,7 +97,7 @@ def _response(operation, public_cache_seconds=300):
     try:
         payload = operation()
         response = JsonResponse(payload, safe=isinstance(payload, dict))
-        if public_cache_seconds:
+        if public_cache_seconds and not payload.get("partial"):
             response["Cache-Control"] = f"public, max-age={int(public_cache_seconds)}"
         return response
     except MovieServiceError as error:
@@ -114,70 +116,102 @@ TMDB_PAGE_SIZE = 20
 TMDB_MAX_PAGE = 500
 
 
+CATALOG_SECONDS = 9
+CATALOG_FETCH_LIMIT = 5
+_catalog_pool = ThreadPoolExecutor(max_workers=12)
+_catalog_slots = BoundedSemaphore(12)
+
+
+def _within_budget(deadline, operation, *args):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0 or not _catalog_slots.acquire(blocking=False):
+        raise MovieServiceError("Catalog temporarily busy. Please retry.", 503)
+    future = _catalog_pool.submit(operation, *args)
+    future.add_done_callback(lambda _: _catalog_slots.release())
+    try:
+        return future.result(timeout=remaining)
+    except TimeoutError as error:
+        future.cancel()
+        raise MovieServiceError("Catalog request timed out. Please retry.", 503) from error
+
+
 def _catalog_page(request, path, params=None, genre_type="movie"):
-    """Return 30 catalog items while respecting TMDB's 20-item, 500-page API."""
+    """Cache the consumed provider offset, spillover and IDs by query and page."""
     value = request.GET.get("page", "1")
-    max_catalog_page = (TMDB_PAGE_SIZE * TMDB_MAX_PAGE + CATALOG_PAGE_SIZE - 1) // CATALOG_PAGE_SIZE
-    if not value.isdigit() or not 1 <= int(value) <= max_catalog_page:
-        raise MovieServiceError(f"Page must be a number from 1 to {max_catalog_page}.", 400)
-
+    max_page = (TMDB_PAGE_SIZE * TMDB_MAX_PAGE + CATALOG_PAGE_SIZE - 1) // CATALOG_PAGE_SIZE
+    if not value.isdigit() or not 1 <= int(value) <= max_page:
+        raise MovieServiceError(f"Page must be a number from 1 to {max_page}.", 400)
     page = int(value)
-    offset = (page - 1) * CATALOG_PAGE_SIZE
-    upstream_page = offset // TMDB_PAGE_SIZE + 1
-    skip = offset % TMDB_PAGE_SIZE
-    base_params = dict(params or {})
-    needs_second_page = (
-        skip + CATALOG_PAGE_SIZE > TMDB_PAGE_SIZE
-        and upstream_page < TMDB_MAX_PAGE
-        and path.startswith("/discover/")
-    )
-    if needs_second_page:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            first_future = pool.submit(_tmdb, path, {**base_params, "page": upstream_page})
-            second_future = pool.submit(_tmdb, path, {**base_params, "page": upstream_page + 1})
-            first = first_future.result()
-            upstream_total_pages = min(int(first.get("total_pages", TMDB_MAX_PAGE) or 0), TMDB_MAX_PAGE)
-            second = second_future.result() if upstream_page + 1 <= upstream_total_pages else None
+    query = dict(params or {})
+    key = "movzen:window:" + hashlib.sha256(json.dumps([path, genre_type, query], sort_keys=True).encode()).hexdigest()
+    deadline = time.monotonic() + CATALOG_SECONDS
+    try:
+        cursor = cache.get(f"{key}:{page}") if page > 1 else None
+    except Exception:
+        cursor = None
+    if cursor:
+        upstream, buffer, known, pages, total = cursor
+        seen = set(known)
+        skip = 0
     else:
-        first = _tmdb(path, {**base_params, "page": upstream_page})
-        upstream_total_pages = min(int(first.get("total_pages", TMDB_MAX_PAGE) or 0), TMDB_MAX_PAGE)
-        second = None
+        # Reconstruct the preceding page for a direct jump without scanning
+        # the entire catalog. Sequential navigation carries the exact cursor.
+        anchor = 1 if page <= 3 else page - 1
+        offset = (anchor - 1) * CATALOG_PAGE_SIZE
+        upstream = offset // TMDB_PAGE_SIZE + 1
+        skip = offset % TMDB_PAGE_SIZE + (page - anchor) * CATALOG_PAGE_SIZE
+        buffer, seen = [], set()
+        pages, total = TMDB_MAX_PAGE, TMDB_MAX_PAGE * TMDB_PAGE_SIZE
 
-    def _append_unique(target, seen_ids, batch):
-        for item in batch:
-            item_id = item.get("id")
-            if item_id is not None and item_id in seen_ids:
-                continue
-            if item_id is not None:
-                seen_ids.add(item_id)
-            target.append(item)
-            if len(target) >= CATALOG_PAGE_SIZE:
-                break
+    partial = False
+    for _ in range(CATALOG_FETCH_LIMIT):
+        if len(buffer) >= skip + CATALOG_PAGE_SIZE or upstream > pages:
+            break
+        try:
+            batch = _within_budget(deadline, _tmdb, path, {**query, "page": upstream})
+        except MovieServiceError:
+            if len(buffer) <= skip:
+                raise
+            partial = True
+            break
+        pages = min(int(batch.get("total_pages", pages) or 0), TMDB_MAX_PAGE)
+        total = min(int(batch.get("total_results", pages * TMDB_PAGE_SIZE) or 0), pages * TMDB_PAGE_SIZE)
+        size = len(buffer)
+        for item in batch.get("results") or ():
+            mid = item.get("id") if isinstance(item, dict) else None
+            if type(mid) is int and mid > 0 and mid not in seen:
+                seen.add(mid)
+                buffer.append(item)
+        upstream += 1
+        if len(buffer) == size:
+            partial = True
+            break
 
-    results = []
-    seen_ids = set()
-    _append_unique(results, seen_ids, list(first.get("results", []))[skip:])
-    upstream_total_results = int(first.get("total_results", upstream_total_pages * TMDB_PAGE_SIZE) or 0)
-    accessible_results = min(upstream_total_results, upstream_total_pages * TMDB_PAGE_SIZE)
-
-    next_upstream_page = upstream_page + 1
-    if second is not None and len(results) < CATALOG_PAGE_SIZE:
-        _append_unique(results, seen_ids, second.get("results", []))
-        next_upstream_page += 1
-    while len(results) < CATALOG_PAGE_SIZE and next_upstream_page <= upstream_total_pages:
-        next_payload = _tmdb(path, {**base_params, "page": next_upstream_page})
-        _append_unique(results, seen_ids, next_payload.get("results", []))
-        next_upstream_page += 1
-
+    results = buffer[skip:skip + CATALOG_PAGE_SIZE]
+    rest = buffer[skip + CATALOG_PAGE_SIZE:]
+    if len(results) < CATALOG_PAGE_SIZE and upstream <= pages:
+        partial = True
+    if not rest and (partial or upstream > pages):
+        total = min(total, (page - 1) * CATALOG_PAGE_SIZE + len(results))
+    if results and not partial:
+        try:
+            cache.set(f"{key}:{page + 1}", (upstream, rest, list(seen), pages, total), 300)
+        except Exception:
+            logger.warning("Catalog cursor cache unavailable")
     response = {
-        "page": page,
-        "results": results,
-        "total_pages": max(1, (accessible_results + CATALOG_PAGE_SIZE - 1) // CATALOG_PAGE_SIZE),
-        "total_results": accessible_results,
+        "page": page, "results": results, "partial": partial,
+        "total_pages": max(1, (total + CATALOG_PAGE_SIZE - 1) // CATALOG_PAGE_SIZE),
+        "total_results": total,
     }
-    if genre_type == "movie":
-        return _with_genres(response)
-    return _with_tv_genres(response)
+    if partial:
+        logger.warning("catalog_partial path=%s page=%s count=%s", path, page, len(results))
+    if not results:
+        return response
+    try:
+        enrich = _with_genres if genre_type == "movie" else _with_tv_genres
+        return _within_budget(deadline, enrich, response.copy())
+    except MovieServiceError:
+        return response
 
 
 @require_GET

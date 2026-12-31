@@ -31,6 +31,24 @@ class RecommenderTests(unittest.TestCase):
         ratings, movies, links = sample_data()
         cls.model = fit_model(ratings, movies, links=links, n_components=2)
 
+    def test_invalid_links_and_inconsistent_artifact(self):
+        from ML.recommender import validate_model
+        ratings, movies, links = sample_data()
+        links["tmdbId"] = [100.5, 100.8, 300, 400]
+        model = fit_model(ratings, movies, links=links, n_components=2)
+        self.assertEqual(model["tmdb_index"], {300: 30, 400: 40})
+        for invalid in ({"factors": model["factors"][:-1]}, {"tmdb_index": {}}, {"weights": [1]}):
+            with self.assertRaises(ValueError):
+                validate_model({**model, **invalid})
+
+    def test_default_policy_uses_popularity_for_cold_start(self):
+        self.assertEqual(self.model["diversity"], 0.2)
+        self.assertEqual(self.model["policy_version"], 1)
+        self.assertEqual(recommend(self.model).movieId.tolist(), recommend(self.model, diversity=0).movieId.tolist())
+        history = pd.DataFrame({"movieId": [10], "rating": [5]})
+        self.assertEqual(recommend(self.model, history).movieId.tolist(),
+                         recommend(self.model, history, diversity=0.2).movieId.tolist())
+
     def test_catalog_includes_unrated_movies_and_maps_tmdb_ids(self):
         self.assertEqual(len(self.model["movie_ids"]), 4)
         self.assertEqual(self.model["items"].set_index("movieId").loc[40, "tmdbId"], 400)

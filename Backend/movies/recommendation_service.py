@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import sys
 import threading
 from pathlib import Path
 
@@ -16,8 +15,6 @@ class RecommendationUnavailable(Exception):
 
 _lock = threading.RLock()
 _cached = None
-_cached_signature = None
-_cached_genre_map: dict[int, tuple[str, ...]] = {}
 
 _TRAILING_YEAR_RE = re.compile(r"\s*\((\d{4})\)\s*$")
 _INVERTED_ARTICLE_RE = re.compile(r"^(?P<body>.+?),\s*(?P<article>The|A|An)(?P<suffix>\s*:.*)?$")
@@ -84,7 +81,7 @@ def _build_genre_map(model) -> dict[int, tuple[str, ...]]:
 
 
 def load_model():
-    global _cached, _cached_signature, _cached_genre_map
+    global _cached
     path = Path(settings.MOVZEN_MODEL_PATH)
     if not path.is_file():
         raise RecommendationUnavailable("Personalized recommendations are not available yet.")
@@ -94,20 +91,18 @@ def load_model():
         raise RecommendationUnavailable("The recommendation model artifact cannot be read.") from error
     signature = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
     with _lock:
-        if _cached is not None and _cached_signature == signature:
-            return _cached
-        ml_path = str(Path(settings.BASE_DIR).parent / "ML")
-        if ml_path not in sys.path:
-            sys.path.insert(0, ml_path)
+        if _cached is not None and _cached[0] == signature:
+            return _cached[1]
         try:
             import joblib
+            from . import recommender
+
             model = joblib.load(path)
+            recommender.validate_model(model)
+            model["_genres"] = _build_genre_map(model)
         except Exception as error:
-            raise RecommendationUnavailable("The recommendation model could not be loaded.") from error
-        if not isinstance(model, dict) or model.get("version") != 3:
-            raise RecommendationUnavailable("The recommendation model artifact is out of date.")
-        _cached, _cached_signature = model, signature
-        _cached_genre_map = _build_genre_map(model)
+            raise RecommendationUnavailable("The recommendation model could not be initialized.") from error
+        _cached = (signature, model)
         return model
 
 
@@ -115,7 +110,7 @@ def _profile_genres(model, history):
     liked = set()
     if not history:
         return liked
-    genre_map = _cached_genre_map if model is _cached and _cached_genre_map else _build_genre_map(model)
+    genre_map = model.get("_genres") or _build_genre_map(model)
     for entry in history:
         if entry["rating"] > 3.0:
             liked.update(genre_map.get(int(entry["movieId"]), ()))
@@ -132,7 +127,7 @@ def _reason(genres, liked, preferred, has_history):
     return "Ranked from the movies you rated." if has_history else "A popular pick from the Movzen catalog."
 
 
-def recommend_for_activity(activities, limit=20, diversity=0.10, preferred_genres=()):
+def recommend_for_activity(activities, limit=20, diversity=None, preferred_genres=()):
     import pandas as pd
 
     model = load_model()
@@ -152,12 +147,14 @@ def recommend_for_activity(activities, limit=20, diversity=0.10, preferred_genre
     liked_genres = _profile_genres(model, history_rows)
     preferred_genre_set = set(preferred_genres)
     try:
-        import recommender
+        from . import recommender
 
         components = recommender.score_components(model, history, preferred_genres, excluded)
         scores = recommender.combine(components, model.get("weights", recommender.DEFAULT_WEIGHTS))
+        if diversity is None:
+            diversity = recommender.policy_diversity(model, components)
         ranked = recommender.rank_movies(model, components, scores, n=max(limit * 3, limit), diversity=diversity)
-    except (ValueError, KeyError, TypeError) as error:
+    except (ImportError, ValueError, KeyError, TypeError) as error:
         raise RecommendationUnavailable("The recommendation model could not score this profile.") from error
 
     result = []
@@ -195,9 +192,11 @@ def similar_for_tmdb(tmdb_movie_id, limit=20):
     ml_movie_id = model.get("tmdb_index", {}).get(int(tmdb_movie_id))
     if ml_movie_id is None:
         return []
-    import recommender
-
-    ranked = recommender.similar_movies(model, int(ml_movie_id), n=limit)
+    try:
+        from . import recommender
+        ranked = recommender.similar_movies(model, int(ml_movie_id), n=limit)
+    except (ImportError, ValueError, KeyError, TypeError) as error:
+        raise RecommendationUnavailable("Similar movies are unavailable.") from error
     result = []
     for row in ranked.to_dict("records"):
         if pd.isna(row.get("tmdbId")):

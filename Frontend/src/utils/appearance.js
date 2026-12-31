@@ -135,14 +135,21 @@ export function computeSurfaceTokens(appearance) {
   const isLightSurface = relativeLuminance(safeBg) > 0.45;
   const isLightCard = relativeLuminance(safeSurface) > 0.45;
 
+  const readable = (bg, preferred) => contrastRatio(preferred, bg) >= 4.5
+    ? preferred : pickReadableInk(bg, "#000000", "#ffffff");
+  const raised = isLightCard ? mixHex(safeSurface, "#111318", 0.055) : mixHex(safeSurface, "#ffffff", 0.06);
   return {
-    ink: isLightSurface ? "#111318" : "#f4f4f6",
-    muted: isLightSurface ? "#59606e" : "#9ca0ab",
+    ink: readable(safeBg, isLightSurface ? "#111318" : "#f4f4f6"),
+    muted: readable(safeBg, isLightSurface ? "#59606e" : "#9ca0ab"),
+    panelInk: readable(safeSurface, isLightCard ? "#111318" : "#f4f4f6"),
+    panelMuted: readable(safeSurface, isLightCard ? "#59606e" : "#9ca0ab"),
+    raisedInk: readable(raised, isLightCard ? "#111318" : "#f4f4f6"),
+    raisedMuted: readable(raised, isLightCard ? "#59606e" : "#9ca0ab"),
     line: isLightSurface ? "rgba(17, 19, 24, 0.11)" : "rgba(255, 255, 255, 0.10)",
     lineStrong: isLightSurface ? "rgba(17, 19, 24, 0.20)" : "rgba(255, 255, 255, 0.18)",
-    raised: isLightCard ? mixHex(safeSurface, "#111318", 0.055) : mixHex(safeSurface, "#ffffff", 0.06),
+    raised,
     rating: isLightSurface ? "#9a6700" : "#e5b84b",
-    accentInk: pickReadableInk(safeAccent, "#0c1424", "#ffffff"),
+    accentInk: readable(safeAccent, pickReadableInk(safeAccent, "#0c1424", "#ffffff")),
     isLightSurface,
   };
 }

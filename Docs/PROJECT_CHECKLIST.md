@@ -1,5 +1,7 @@
 # Movie Recommendation System  Project Checklist
 
+> Original planning notes retained for context. The [portfolio release checklist](RELEASE.md) tracks the active scope.
+
 This plan combines ideas from the six distinct repositories you shared (the `lanxuezaipiao/movie-recommendation-system` link appeared twice). The project stack is defined in [TECH_STACK.md](TECH_STACK.md): React.js with HTML, CSS, Tailwind CSS, and JavaScript; Python with Django; MongoDB; and Python machine-learning libraries.
 
 ## 1. What to borrow from the repositories

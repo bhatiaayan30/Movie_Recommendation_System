@@ -1,3 +1,4 @@
+from movies.readiness import readiness
 from django.http import JsonResponse
 from django.urls import include, path
 from django.views.decorators.http import require_GET
@@ -10,5 +11,6 @@ def root_status(_request):
 
 urlpatterns = [
     path("", root_status, name="root-status"),
+    path("ready/", readiness, name="readiness"),
     path("api/", include("movies.urls")),
 ]

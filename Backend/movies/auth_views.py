@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import json
 import logging
 import re
@@ -11,7 +12,9 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.validators import validate_email
-from django.db import IntegrityError
+from django.db import DatabaseError, IntegrityError, connection
+from django_mongodb_backend.transaction import atomic as mongo_atomic
+from pymongo.errors import PyMongoError
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.views.decorators.cache import never_cache
@@ -166,20 +169,40 @@ def update_profile(request):
     if WebsiteAdmin.objects.filter(email__iexact=email).exclude(user=request.user).exists():
         return JsonResponse({"detail": "That email address is already reserved."}, status=409)
 
-    email_changed = email != (request.user.email or "").strip().lower()
+    user = request.user
+    profile_defaults = {"phone": phone}
+    if email != (user.email or "").strip().lower():
+        profile_defaults.update(email_verified=False, google_sub="")
+    original = {key: getattr(user, key) for key in ("first_name", "email", "username")}
+    changes = {"first_name": name, "email": email, "username": email}
+    previous = AccountProfile.objects.filter(user=user).values(*profile_defaults).first()
+    # Django's default atomic() is a no-op here. Use the Mongo backend's
+    # session transaction on replica sets and compensate on local standalone.
+    hello = connection.get_database().command("hello")
+    transactional = bool(hello.get("setName") or hello.get("msg") == "isdbgrid")
+    wrote_user = wrote_profile = False
     try:
-        request.user.first_name = name
-        request.user.email = email
-        request.user.username = email
-        request.user.save(update_fields=["first_name", "email", "username"])
-        profile_defaults = {"phone": phone}
-        if email_changed:
-            profile_defaults["email_verified"] = False
-            profile_defaults["google_sub"] = ""
-        AccountProfile.objects.update_or_create(user=request.user, defaults=profile_defaults)
-        WebsiteAdmin.objects.filter(user=request.user).update(email=email, name=name)
-    except IntegrityError:
-        return JsonResponse({"detail": "That email address is already in use."}, status=409)
+        with mongo_atomic() if transactional else nullcontext():
+            if not User.objects.filter(pk=user.pk, **original).update(**changes):
+                return JsonResponse({"detail": "Profile changed. Reload before saving."}, status=409)
+            wrote_user = True
+            AccountProfile.objects.update_or_create(user=user, defaults=profile_defaults)
+            wrote_profile = True
+            WebsiteAdmin.objects.filter(user=user).update(email=email, name=name)
+    except (DatabaseError, PyMongoError) as error:
+        if not transactional and wrote_user:
+            if wrote_profile:
+                target = AccountProfile.objects.filter(user=user, **profile_defaults)
+                if previous is None:
+                    target.delete()
+                else:
+                    target.update(**previous)
+            User.objects.filter(pk=user.pk, **changes).update(**original)
+        if isinstance(error, IntegrityError) and "duplicate" in str(error).lower():
+            return JsonResponse({"detail": "That email address is already in use."}, status=409)
+        logger.exception("Profile persistence failed")
+        return JsonResponse({"detail": "Profile save failed. Reload and retry."}, status=503)
+    user.refresh_from_db()
     return JsonResponse({"authenticated": True, "user": _user_data(request.user)})
 
 

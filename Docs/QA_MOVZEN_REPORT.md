@@ -1,5 +1,7 @@
 # Movzen QA report
 
+> Archived development snapshot. The environment, merge status and defects below describe the original run. See the [fix history](ISSUE_HISTORY.md) and [candidate verification](TESTING.md) for current results.
+
 ## Executive summary
 
 The local frontend builds. The browser verified a guest search-to-details-to-watchlist-to-history journey, including watchlist persistence after reload. A new regression test reproduced a failure for valid five-digit TV genre IDs. The 320px layout has horizontal overflow on the shared header. Unknown URLs redirect to the home page, and page descriptions remain generic across the sampled routes.

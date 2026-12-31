@@ -172,6 +172,21 @@ function GuestAccountPrompt({ enabled, destination }) {
   </div>;
 }
 
+export function AccountStatus() {
+  const { sessionError, retrySession, continueAsGuest, activityError, retryActivitySync,
+    activityStatus, listStatus, importNotice, logoutError, guestDeferred, combineGuestLists, dismissNotice } = useApp();
+  if (sessionError) return <div className="sync-banner" role="alert">{sessionError}
+    <button onClick={retrySession}>Retry</button><button onClick={continueAsGuest}>Continue as guest</button></div>;
+  const saving = [activityStatus, listStatus].includes("saving");
+  if (!activityError && !importNotice && !logoutError && !saving) return null;
+  return <div className="sync-banner" role="status">
+    {activityError && <><span>{activityError}</span><button onClick={retryActivitySync}>Retry save or load</button></>}
+    {logoutError || importNotice || (saving && "Saving…")}
+    {guestDeferred && !activityError && !saving && <button onClick={combineGuestLists}>Combine guest films into default list</button>}
+    {(importNotice || logoutError) && <button onClick={dismissNotice}>{guestDeferred ? "Keep on device" : "Dismiss"}</button>}
+  </div>;
+}
+
 function RouteContent() {
   const location = useLocation();
   const { pathname } = location;
@@ -179,6 +194,7 @@ function RouteContent() {
   return <>
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <ScrollToTop />
+    <AccountStatus />
     {!isAuthPage && <Navbar />}
     <Suspense fallback={<RouteFallback />}>
       <Routes>

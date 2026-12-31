@@ -102,3 +102,5 @@ class WatchlistCollection(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="watchlist_collection")
     lists = models.JSONField(default=list)
     last_list_id = models.CharField(max_length=64, default="default")
+    revision = models.PositiveBigIntegerField(default=0)
+    catalog = models.JSONField(default=dict)

@@ -40,7 +40,7 @@ function compressAvatar(file) {
 }
 
 export default function ProfilePage() {
-  const { profile, signedIn, authUser, saveProfile, signOut, ratings, watched } = useApp();
+  const { profile, signedIn, authReady, authUser, saveProfile, signOut, ratings, watched } = useApp();
   const [form, setForm] = useState({ name: profile?.name || "", phone: profile?.phone || "", email: profile?.email || "" });
   const [photo, setPhoto] = useState(profile?.photo || "");
   const [message, setMessage] = useState("");
@@ -112,17 +112,17 @@ export default function ProfilePage() {
             <label className="photo-upload" htmlFor="account-photo"><span className={showUserInitial ? "photo-preview is-initial" : "photo-preview"}>{photo ? <img src={photo} alt="Your profile" decoding="async" /> : showUserInitial ? <span className="account-initial" aria-hidden="true">{userInitial}</span> : <UserRound size={22} />}</span><span><strong><Camera size={14} /> {photo ? "Change profile photo" : "Add a profile photo"}</strong><small>JPG, PNG, or WebP · resized locally</small></span><input id="account-photo" type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePhoto} /></label>
             {photo && <button className="quiet-button photo-remove" type="button" onClick={() => { setPhoto(""); setMessage(""); }}>Remove photo</button>}
           </div>
-          <label>Full name <em>*</em><input required name="name" autoComplete="name" maxLength={150} value={form.name} onChange={update} /></label>
-          <label>Phone number<input name="phone" type="tel" autoComplete="tel" inputMode="tel" pattern="\+?[0-9][0-9\(\) .\-]{5,18}[0-9]" title="Enter a valid phone number (7–20 digits and spaces, +, -, parentheses)" value={form.phone} onChange={update} /></label>
-          <label>Email address <em>*</em><input required name="email" type="email" autoComplete="email" maxLength={254} value={form.email} onChange={update} /></label>
-          <button className="button button-primary" type="submit" disabled={saving}><Check size={15} />{saving ? "Saving…" : "Save profile"}</button>
+          <label><span>Full name <em aria-hidden="true">*</em></span><input required name="name" autoComplete="name" maxLength={150} value={form.name} onChange={update} /></label>
+          <label>Phone number<input name="phone" type="tel" autoComplete="tel" inputMode="tel" pattern="(?=(?:[^0-9]*[0-9]){7})[+0-9\(\) .\-]{7,20}" maxLength={20} title="Enter at least 7 digits, up to 20 characters including formatting." value={form.phone} onChange={update} aria-describedby="phone-help" /><small id="phone-help" aria-live="polite">{form.phone && form.phone.replace(/\D/g, "").length < 7 ? "Enter at least 7 digits." : "Optional · 7 or more digits, up to 20 characters."}</small></label>
+          <label><span>Email address <em aria-hidden="true">*</em></span><input required name="email" type="email" autoComplete="email" maxLength={254} value={form.email} onChange={update} /></label>
+          <button className="button button-primary" type="submit" disabled={!authReady || saving}><Check size={15} />{saving ? "Saving…" : "Save profile"}</button>
           {message && <p className={messageType === "error" ? "form-message is-error" : "form-message"} role={messageType === "error" ? "alert" : "status"}>{message}</p>}
         </form>
-        <p className="privacy-note">{signedIn ? "Your name, email, and phone save to your Django account. Profile photos stay on this device in this preview." : "Guest profile details and photos stay on this device. Sign in to save your account details with Django."}</p>
+        <p className="privacy-note">{signedIn ? "Your name, email, and phone save to your Movzen account. Profile photos stay on this device in this preview." : "Guest profile details and photos stay on this device. Sign in to sync your profile with your Movzen account."}</p>
       </section>
     </div>
     <div className="profile-page-links">{authUser?.isAdmin && <Link to="/admin">Admin console</Link>}<Link to="/settings">Account settings</Link><Link to="/personalization">Personalization</Link></div>
-    <section className="content-section history-section"><div className="section-heading"><div><p className="eyebrow">YOUR RATINGS</p><h2>Rated films <span className="count-badge">{ratedMovies.length}</span></h2></div></div>{ratedMovies.length ? <MovieGrid movies={ratedMovies} compact /> : <EmptyState title="Your rating history starts here" copy="Open a movie and leave a rating to keep track of your favorites." />}</section>
+    <section className="content-section history-section"><div className="section-heading"><div><p className="eyebrow">YOUR RATINGS</p><h2>Rated films <span className="count-badge">{ratedMovies.length}</span></h2></div></div>{ratedMovies.length ? <MovieGrid movies={ratedMovies} compact /> : <EmptyState title="Your rating history starts here" copy={signedIn ? "Open a movie and leave a rating to keep track of your favorites." : <><Link className="inline-legal-link" to="/signin?next=%2Fprofile">Sign in to rate films</Link> and see your ratings here.</>} />}</section>
     <section className="content-section history-section"><div className="section-heading"><div><p className="eyebrow">WATCH HISTORY</p><h2>Recently watched <span className="count-badge">{watched.length}</span></h2></div></div>{watched.length ? <MovieGrid movies={watched} compact /> : <EmptyState title="A fresh start" copy="Mark a film as watched from its details to build your history." />}</section>
   </main>;
 }

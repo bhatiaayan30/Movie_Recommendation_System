@@ -46,38 +46,26 @@ def _serialize_admin_user(user, profile, admin_record=None, activity_count=0):
 @rate_limit("admin-overview", limit=60, window_seconds=60)
 @require_admin_permission(ADMIN_READ_PERMISSION)
 def admin_overview(request):
-    users = list(User.objects.only("id", "is_active"))
-    profiles = {
-        profile.user_id: profile
-        for profile in AccountProfile.objects.only("user_id", "role", "tier")
-    }
-    all_admin_docs = list(WebsiteAdmin.objects.all())
-    admin_by_user = {record.user_id: record for record in all_admin_docs if record.user_id is not None}
-
-    by_role = Counter()
-    by_tier = Counter()
-    for user in users:
-        authz = account_authorization(
-            user,
-            profile=profiles.get(user.pk),
-            admin_record=admin_by_user.get(user.pk),
-            _admin_loaded=True,
-        )
-        by_role[authz["role"]] += 1
-        by_tier[authz["tier"]] += 1
-
-    active_admins = [record for record in all_admin_docs if record.is_active]
+    total = User.objects.count()
+    paid = [tier for tier in MEMBER_ASSIGNABLE_TIERS if tier != AccountTier.FREE]
+    by_tier = {tier: AccountProfile.objects.filter(tier=tier).count() for tier in paid}
+    by_tier[AccountTier.FREE] = max(0, total - sum(by_tier.values()))
+    active_admins = list(WebsiteAdmin.objects.filter(is_active=True).only("user_id", "email", "permissions"))
     pending_admins = [record for record in active_admins if record.user_id is None]
+    assigned = [record.user_id for record in active_admins if record.user_id and account_authorization(
+        User(pk=record.user_id, is_active=True), profile=None, admin_record=record,
+    )["isAdmin"]]
+    admins = User.objects.filter(is_active=True, pk__in=assigned).count()
 
     return JsonResponse({
         "admin": _user_data(request.user),
         "stats": {
-            "totalUsers": len(users),
-            "admins": by_role[AccountRole.ADMIN],
-            "members": by_role[AccountRole.MEMBER],
+            "totalUsers": total,
+            "admins": admins,
+            "members": total - admins,
             "activeAdminRecords": len(active_admins),
             "pendingAdminEmails": [record.email for record in pending_admins],
-            "byTier": {tier.value: by_tier[tier.value] for tier in AccountTier},
+            "byTier": {tier.value: by_tier.get(tier.value, 0) for tier in AccountTier},
             "totalActivities": MovieActivity.objects.count(),
             "totalWatchlists": WatchlistCollection.objects.count(),
         },
@@ -121,7 +109,7 @@ def admin_users(request):
             for record in WebsiteAdmin.objects.filter(is_active=True, user__isnull=False)
             if account_authorization(
                 User(pk=record.user_id, is_active=True),
-                admin_record=record,
+                profile=None, admin_record=record,
                 _admin_loaded=True,
             )["isAdmin"]
         ]

@@ -232,7 +232,7 @@ class MovieActivityTests(TestCase):
         self.assertTrue(row.watchlist)
         self.assertTrue(row.watched)
         self.assertEqual(row.rating, 9)
-        self.client.post("/api/activity/sync/", data=json.dumps({"items": [], "replace": True}), content_type="application/json")
+        self.client.post("/api/activity/sync/", data=json.dumps({"items": [], "replace": True, "revision": response.json()["revision"]}), content_type="application/json")
         self.assertFalse(MovieActivity.objects.filter(user=self.user).exists())
 
     def test_activity_rejects_bad_ratings_duplicate_ids_and_malformed_payloads(self):
@@ -272,12 +272,7 @@ class RecommendationEndpointTests(TestCase):
             {"userId": 4, "movieId": 3, "rating": 4}, {"userId": 4, "movieId": 5, "rating": 5},
         ])
         links = pd.DataFrame([{"movieId": mid, "tmdbId": 100 + mid} for mid in range(1, 6)])
-        import sys
-        from pathlib import Path
-        ml_path = str(Path(__file__).resolve().parents[2] / "ML")
-        if ml_path not in sys.path:
-            sys.path.insert(0, ml_path)
-        import recommender
+        from . import recommender
         cls.model = recommender.fit_model(ratings, movies, links=links, n_components=2)
 
     def setUp(self):
@@ -302,8 +297,8 @@ class RecommendationEndpointTests(TestCase):
     def test_tmdb_account_rating_is_converted_to_movielens_scale(self, load_model):
         load_model.return_value = self.model
         MovieActivity.objects.create(user=self.user, tmdb_movie_id=101, rating=8, movie_data={"id": 101, "title": "Action One"})
-        import recommender
-        with patch("recommender.score_components", wraps=recommender.score_components) as score_components:
+        from . import recommender
+        with patch("movies.recommender.score_components", wraps=recommender.score_components) as score_components:
             response = self.client.get("/api/recommendations/?limit=2&diversity=0")
         self.assertEqual(response.status_code, 200)
         history = score_components.call_args.args[1]

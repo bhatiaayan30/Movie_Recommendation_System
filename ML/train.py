@@ -102,6 +102,9 @@ def main() -> int:
         "mapped_tmdb_movies": int(pd.to_numeric(model["items"]["tmdbId"], errors="coerce").notna().sum()),
         "factors": int(model["factors"].shape[1]),
         "weights": list(DEFAULT_WEIGHTS),
+        "diversity": model["diversity"],
+        "cold_diversity": model["cold_diversity"],
+        "policy_version": model["policy_version"],
         "data_seconds": round(data_seconds, 3),
         "fit_seconds": round(fit_seconds, 3),
     }

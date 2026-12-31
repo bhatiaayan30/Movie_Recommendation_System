@@ -49,7 +49,10 @@ def _normalized_admin_permissions(admin_record):
     return [permission for permission in DEFAULT_ADMIN_PERMISSIONS if permission in raw]
 
 
-def account_authorization(user, profile=None, admin_record=None, _admin_loaded=False):
+_UNLOADED = object()
+
+
+def account_authorization(user, profile=_UNLOADED, admin_record=None, _admin_loaded=False):
     """Return role, tier, and strictly scoped admin permissions (read & manage tier only)."""
     if not user or not user.is_authenticated:
         return {
@@ -60,7 +63,7 @@ def account_authorization(user, profile=None, admin_record=None, _admin_loaded=F
             "permissions": [],
         }
 
-    resolved_profile = profile if profile is not None else get_account_profile(user)
+    resolved_profile = get_account_profile(user) if profile is _UNLOADED else profile
     resolved_admin = admin_record if (_admin_loaded or admin_record is not None) else get_admin_record(user)
     raw_tier = resolved_profile.tier if resolved_profile else AccountTier.FREE
     effective_tier = raw_tier if raw_tier in {choice.value for choice in MEMBER_ASSIGNABLE_TIERS} else AccountTier.FREE

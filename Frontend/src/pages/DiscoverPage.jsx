@@ -19,6 +19,6 @@ export default function DiscoverPage() {
     <section className="genre-strip"><div className="genre-strip-heading"><div><p className="eyebrow">FOLLOW THE FEELING</p><h2>Browse by mood</h2></div><Link className="text-link" to="/movies">Explore movies</Link></div>
       {genres.loading ? <p className="subtle-copy">Gathering genres…</p> : genres.error ? <ErrorState message={genres.error} onRetry={genres.retry} /> : <div className="genre-chips">{(genres.data?.genres || []).map((genre, index) => <Link to={"/movies?genre=" + genre.id} className={"genre-chip genre-tone-" + (index % 5)} key={genre.id}><span>{String(index + 1).padStart(2, "0")}</span>{genre.name}<b>↗</b></Link>)}</div>}
     </section>
-    <section className="content-section"><SectionHeader eyebrow="RIGHT NOW" title="Trending across the big screen" to="/movies" />{feed.loading ? <LoadingGrid /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : <MovieGrid movies={feed.data?.results || []} />}</section>
+    <section className="content-section">{feed.data?.__demo && <p className="demo-catalog-note" role="status">Showing sample titles while the live catalog is unavailable.</p>}<SectionHeader eyebrow={feed.data?.__demo ? "PREVIEW" : "RIGHT NOW"} title={feed.data?.__demo ? "Sample catalog" : "Trending across the big screen"} to="/movies" />{feed.loading ? <LoadingGrid /> : feed.error ? <ErrorState message={feed.error} onRetry={feed.retry} /> : <MovieGrid movies={feed.data?.results || []} />}</section>
   </main>;
 }

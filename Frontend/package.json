@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test",
+    "test:browser": "node e2e/poster-layout.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -18,6 +19,8 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^26.1.0",
+    "playwright-core": "1.65.2",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.2"
   }

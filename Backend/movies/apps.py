@@ -22,15 +22,8 @@ def _should_prewarm_model():
 
 
 def _warm_model():
-    try:
-        from .recommendation_service import RecommendationUnavailable, load_model
-
-        try:
-            load_model()
-        except RecommendationUnavailable:
-            pass
-    except Exception:
-        pass
+    from .readiness import check_model, observe
+    observe("model", check_model)
 
 
 class MoviesConfig(AppConfig):

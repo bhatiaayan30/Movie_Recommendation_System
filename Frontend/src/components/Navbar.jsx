@@ -149,6 +149,7 @@ export default function Navbar() {
   };
   const userInitial = signedIn ? getUserInitial(profile?.name || authUser?.name, profile?.email || authUser?.email) : "";
   const showUserInitial = signedIn && !profile?.photo && Boolean(userInitial);
+  const [failedFlag, setFailedFlag] = useState(null);
   const selectedRegion = REGION_OPTIONS.find(([code]) => code === preferences.region)?.[1] || preferences.region;
   const filteredRegions = REGION_OPTIONS.filter(([, name]) => name.toLowerCase().includes(regionQuery.trim().toLowerCase()));
   const [routeAnnouncement, setRouteAnnouncement] = useState("");
@@ -173,7 +174,7 @@ export default function Navbar() {
         <div className="header-tools">
           <div className="region-picker">
             <button className={regionOpen ? "region-trigger active" : "region-trigger"} type="button" onClick={(event) => toggleMenu(event, "region")} aria-label={"Choose streaming region, currently " + selectedRegion} aria-expanded={regionOpen} aria-controls="header-region-popover" title={"Streaming region: " + selectedRegion}>
-              <img className="region-flag" width="20" height="14" src={`https://flagcdn.com/w40/${preferences.region.toLowerCase()}.png`} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = "none"; }} /><span>{preferences.region}</span>
+              {failedFlag !== preferences.region && <img key={preferences.region} className="region-flag" width="20" height="14" src={`https://flagcdn.com/w40/${preferences.region.toLowerCase()}.png`} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedFlag(preferences.region)} />}<span className={failedFlag === preferences.region ? "region-code-fallback" : ""}>{preferences.region}</span>
             </button>
             {regionOpen && <div ref={panelRef} id="header-region-popover" className="region-popover">
               <p className="eyebrow">YOUR REGION</p>
